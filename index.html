@@ -38,6 +38,9 @@ body.go canvas{animation:quake .6s linear}
 #jay.go{animation:jay 3s ease-out forwards}
 @keyframes jay{0%{opacity:0;transform:translate(-60%,-50%) rotate(-14deg) scale(.6)}10%{opacity:1;transform:translate(4%,-50%) rotate(4deg) scale(1.1)}17%{transform:translate(0,-50%)}50%{transform:translate(0,-52%) rotate(-2deg)}85%{opacity:1;transform:translate(0,-50%)}100%{opacity:0;transform:translate(-40%,-50%)}}
 #msg{position:absolute;top:42%;left:50%;transform:translate(-50%,-50%);text-align:center;transition:opacity .3s;width:min(90vw,700px)}
+#msg.serve{top:12%;left:2%;transform:none;width:min(24vw,300px);text-align:left}
+#msg.serve #m1{font-size:clamp(16px,2vw,26px)}
+#msg.serve #m2{font-size:clamp(12px,1.2vw,16px)}
 #m1{font:italic 800 44px/1.05 Rubik,sans-serif;text-shadow:0 4px 0 rgba(0,0,0,.5)}
 #m2{font-size:17px;color:#cfd3e0;margin-top:8px;text-shadow:0 2px 6px #000}
 #hud2{position:absolute;left:16px;bottom:14px;display:flex;gap:8px;flex-wrap:wrap}
@@ -79,14 +82,15 @@ button:focus-visible,.diff label:focus-within{outline:3px solid var(--yel);outli
  <div id="jay"><img src="assets/jay.svg" alt="" onerror="this.remove()"><b>the jay the play gay play is the way</b></div>
  <div id="msg"><div id="m1"></div><div id="m2"></div></div>
  <div id="hud2"><span class="chip">Udarec: <span id="md">DRIVE</span></span><span class="chip" id="as">Pomoč: vklop</span></div>
- <div id="keys">Klikni ko se krog zazeleni · levi klik drive · desni klik slice · preslednica + klik smash · drži klik in povleci za spin · WASD ročno gibanje</div>
+ <div id="keys">Klikni, ko se krog zazeleni · levi klik drive · desni klik rez · preslednica + klik smash · F + klik lob · povleci za spin · WASD premik</div>
  <div id="menu" class="ov"><div class="card">
   <h1>Spin Bonk</h1>
   <p>Namizni tenis v 3D proti računalniku ali prijatelju. Do 7 točk, zmaga z dvema točkama razlike.</p>
   <ul>
    <li>Lik teče sam. Ti meriš z miško, kam na nasprotno mizo gre žogica.</li>
    <li>Ko pride žogica, se okoli nje skrči krog. Klikni, ko se <b>zazeleni</b>: udarec se izvede ob pravem trenutku.</li>
-   <li>Levi klik drive (topspin), desni klik slice (backspin), <kbd>preslednica</kbd> + klik smash na visoke žoge</li>
+   <li>Servis · <kbd>1</kbd> kratek, <kbd>2</kbd> po meri, <kbd>3</kbd> dolg. Drži <kbd>Q</kbd> ali <kbd>E</kbd> za zavoj levo ali desno.</li>
+   <li>Levi klik drive, desni klik rez, <kbd>preslednica</kbd> + klik smash na visoko žogo. Za lob se umakni in pritisni <kbd>F</kbd> + klik.</li>
    <li>Žogica gre tja, kjer je bil krogec ob kliku. Za spin <b>drži klik</b> in povleci: gor več topspina, dol backspin, levo ali desno zavije žogico</li>
    <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> ročni premik, <kbd>H</kbd> izklopi samodejno gibanje, <kbd>Esc</kbd> pavza in sprosti miško</li>
   </ul>

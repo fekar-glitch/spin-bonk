@@ -11,7 +11,7 @@ const nmode=m=>m==='slice'||m==='smash'?m:'drive';
 function netSend(o){const c=NET.conn;if(c&&c.open)try{c.send(o)}catch(e){}}
 function netHit(mode,q,hand,serve){
   const{p,v,w}=ball;
-  netSend({t:'hit',b:[-p.x,p.y,-p.z,-v.x,v.y,-v.z,-w.x,w.y,-w.z],m:mode,q,h:hand,style:serve?undefined:P.shot?.style,s:serve?1:0,j:S.jay?1:0});
+  netSend({t:'hit',b:[-p.x,p.y,-p.z,-v.x,v.y,-v.z,-w.x,w.y,-w.z],m:mode,q,h:hand,rt:serve?undefined:P.shot?.t,style:serve?undefined:P.shot?.style,s:serve?1:0,j:S.jay?1:0});
 }
 // my shot is in the air: guess where the friend hits it (for the animation) and how much to slow the ball down
 function netFlight(){
@@ -28,7 +28,7 @@ function netMove(dt){
   const a=Math.min(o.at,0.15),k=1-Math.exp(-14*dt),j=1-Math.exp(-18*dt);
   C.x+=(o.x+o.vx*a-C.x)*k;C.z+=(o.z+o.vz*a-C.z)*k;
   const go=o.at<0.4?1:0;C.vx+=(o.vx*go-C.vx)*j;C.vz+=(o.vz*go-C.vz)*j;
-  bounds(C,2.4+WX,-3.6-ZX,-1.45-ZX);
+  bounds(C,2.4+WX,-HL-3.6,-1.45-ZX);
   if(C.plan){C.el+=dt;prepareHand(C,C.plan,C.plan.t-C.el);if(C.el>C.plan.t+0.25){C.plan=null;C.hitDone=true}}
   if(C.swingT>=0){C.swingT+=dt;if(C.swingT>SW)C.swingT=-1}
   netPosT+=dt;if(netPosT>=0.045){netPosT=0;netSend({t:'pos',x:P.x,z:P.z,vx:P.vx,vz:P.vz})}
@@ -43,21 +43,25 @@ const netMsgs={
   pos(m){const o=NET.pos;o.x=-nnum(m.x,5);o.z=-nnum(m.z,8);o.vx=-nnum(m.vx,8);o.vz=-nnum(m.vz,8);o.at=0},
   toss(m){
     if(S.phase==='point')nextPoint(); // their timer ran out a moment earlier
-    if(S.phase==='serve'&&S.server===1)startToss(1,nmode(m.m));
+    if(S.phase==='serve'&&S.server===1)startToss(1,nmode(m.m),{
+      length:m.len===0||m.len===2?m.len:1,
+      spin:nnum(m.spin,165),origin:Number.isFinite(m.origin)?-nnum(m.origin,HW):ball.p.x,
+      target:{x:-nnum(m.x,HW),z:Number.isFinite(m.z)?-nnum(m.z,HL):0.8}
+    });
   },
   hit(m){
     const serve=!!m.s,ok=serve?(S.phase==='toss'&&S.server===1):(S.phase==='rally'&&S.last===0);
     if(!ok||!Array.isArray(m.b)||m.b.length!==9)return;
-    const b=m.b,q=clamp(nnum(m.q,1),0,1),mode=nmode(m.m);
+    const b=m.b,q=clamp(nnum(m.q,1),0,1),mode=!serve&&m.m==='lob'?'lob':nmode(m.m);
     const r0={...ballR};
     ball.p={x:nnum(b[0],6),y:nnum(b[1],5),z:nnum(b[2],7)};ball.v={x:nnum(b[3],40),y:nnum(b[4],40),z:nnum(b[5],40)};ball.w={x:nnum(b[6],900),y:nnum(b[7],900),z:nnum(b[8],900)};
     for(const a of['x','y','z'])ballOff[a]=clamp(r0[a]-ball.p[a],-0.8,0.8);
     Object.assign(prevB,ball.p);
     S.phase='rally';S.last=1;S.serving=serve;S.jay=!serve&&!!m.j;if(!serve)S.rally++;S.own=false;S.recv=false;S.netHit=false;S.stall=0;
-    C.plan=null;C.hitDone=true;C.hand=m.h===-1?-1:1;{const w=ball.w,v=ball.v,hv=Math.hypot(v.x,v.z)||1;C.spinT=clamp((w.x*v.z-w.z*v.x)/hv/260,-1,1);C.spinS=clamp(w.y/260,-1,1)}C.swingT=0.12;C.sq=1;
+    C.plan=null;C.hitDone=true;C.hand=m.h===-1?-1:1;recordSpin(C);C.swingT=0.12;C.sq=1;
     C.mode=mode;
     C.shot=!serve&&['drive','chop','block','stretch','low','defend','smash','lob'].includes(m.style)
-      ?{side:C.hand===1?'fh':'bh',style:m.style,t:S.rt}:null;
+      ?{side:C.hand===1?'fh':'bh',style:m.style,t:Number.isFinite(m.rt)?clamp(m.rt,0,60):S.rt}:null;
     if(mode==='smash'&&!serve){SFX.smash();shake=0.08+0.08*q}else SFX.paddle(Math.hypot(ball.v.x,ball.v.z));
     if(S.jay)jayShow();
     fx('fxHit',1,serve?'serve':S.jay?'jay':mode,q);afterHit(1);

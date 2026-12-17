@@ -474,75 +474,108 @@ function athletePart(gy,parent,parts,hullWidth=0){
     }
     hull.boundingBox=null;
     mk(hull,gy.ink,0,0,0,mesh);
+    mesh.coverInverse=new THREE.Matrix4();
     gy.occluders.push(mesh);
   }
   return mesh;
 }
 
-// Draw the nearest skin, clothing or ink surface once. Both passes run
-// after the transparent table markings, with identical vertex transforms.
+// The front player fades when the incoming ball would be covered.
 function athleteFadeMaterial(material){
   const copy=material.clone();
   copy.transparent=true;
   return copy;
 }
-function prepareAthleteDepth(gy){
-  gy.layers=[];
-  gy.depthBatches=[];
+function batchAthlete(gy,cpu){
+  const layers=[];
+  gy.batches=[];
   gy.g.traverse(m=>{
-    if(m.isMesh){m.renderOrder=12;gy.layers.push(m)}
+    if(!m.isMesh)return;
+    m.renderOrder=12;layers.push(m);
+    // Keep the hierarchy for IK and occlusion. Only the torso still needs
+    // a separate draw, since it alone casts a shadow.
+    if(m!==gy.body)m.layers.disable(0);
   });
-  // Two depth draws (paint and outline) instead of duplicating every
-  // limb draw on fade. Use the same model-view products as MeshBasic.
+  // One matrix palette each for paint and outline. The depth prepass
+  // uses the same vertex shader, including the torso during a fade.
   for(const side of [THREE.FrontSide,THREE.BackSide]){
-    const parts=gy.layers.filter(m=>m.material.side===side);
+    const parts=layers.filter(m=>m.material.side===side&&m!==gy.body);
+    if(!cpu&&side===THREE.FrontSide)parts.unshift(gy.body);
     const matrices=new Float32Array(parts.length*16);
-    const vertices=[],ids=[];
+    const vertices=[],ids=[],colors=[];
+    let skip=0;
     for(let i=0;i<parts.length;i++){
-      const geo=parts[i].geometry,pos=geo.attributes.position;
+      const m=parts[i],geo=m.geometry,pos=geo.attributes.position;
+      const color=m.material.vertexColors&&geo.attributes.color,c=m.material.color;
       const count=geo.index?geo.index.count:pos.count;
+      if(m===gy.body)skip=count;
       for(let j=0;j<count;j++){
         const k=geo.index?geo.index.getX(j):j;
         vertices.push(pos.getX(k),pos.getY(k),pos.getZ(k));
+        if(color)colors.push(color.getX(k),color.getY(k),color.getZ(k));
+        else colors.push(c.r,c.g,c.b);
         ids.push(i);
       }
     }
     const geo=new THREE.BufferGeometry();
     geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
     geo.setAttribute('partId',new THREE.Float32BufferAttribute(ids,1));
-    const material=new THREE.ShaderMaterial({
-      transparent:true,colorWrite:false,side,
-      uniforms:{partView:{value:matrices}},
-      vertexShader:`
-        attribute float partId;
-        uniform mat4 partView[${parts.length}];
+    geo.setAttribute('paint',new THREE.Float32BufferAttribute(colors,3));
+    geo.setDrawRange(skip,ids.length-skip);
+    const uniforms={partView:{value:matrices},alpha:{value:1},mist:{value:scene.fog.color},
+      fogStart:{value:scene.fog.near},fogEnd:{value:scene.fog.far}};
+    const vertexShader=`
+      attribute float partId;
+      attribute vec3 paint;
+      uniform mat4 partView[${parts.length}];
+      varying vec3 pigment;
+      varying float distanceZ;
+      void main(){
+        vec4 mvPosition=partView[int(partId)]*vec4(position,1.0);
+        gl_Position=projectionMatrix*mvPosition;
+        pigment=paint;
+        distanceZ=-mvPosition.z;
+      }`;
+    const paint=new THREE.ShaderMaterial({
+      transparent:!cpu,side,uniforms,vertexShader,
+      fragmentShader:`
+        varying vec3 pigment;
+        varying float distanceZ;
+        uniform vec3 mist;
+        uniform float fogStart,fogEnd,alpha;
         void main(){
-          vec4 mvPosition=partView[int(partId)]*vec4(position,1.0);
-          gl_Position=projectionMatrix*mvPosition;
-        }`,
-      fragmentShader:'void main(){gl_FragColor=vec4(0.0);}'
+          gl_FragColor=vec4(mix(pigment,mist,smoothstep(fogStart,fogEnd,distanceZ)),alpha);
+        }`
     });
-    const depth=mk(geo,material,0,0,0);
-    depth.renderOrder=11;depth.frustumCulled=false;depth.visible=false;
-    gy.depthBatches.push({depth,parts,matrices});
+    const mesh=mk(geo,paint,0,0,0);
+    mesh.renderOrder=12;mesh.frustumCulled=false;
+    let depth=null;
+    if(!cpu){
+      const full=new THREE.BufferGeometry();
+      for(const key in geo.attributes)full.setAttribute(key,geo.attributes[key]);
+      depth=mk(full,new THREE.ShaderMaterial({transparent:true,colorWrite:false,side,uniforms,vertexShader,
+        fragmentShader:'void main(){gl_FragColor=vec4(0.0);}'}),0,0,0);
+      depth.renderOrder=11;depth.frustumCulled=false;depth.visible=false;
+    }
+    gy.batches.push({mesh,depth,parts,matrices});
   }
 }
-function setAthleteFade(gy,alpha){
-  for(let i=0;i<gy.depthBatches.length;i++){
-    const batch=gy.depthBatches[i];
-    batch.depth.visible=alpha<1&&gy.g.visible;
-    if(!batch.depth.visible)continue;
+function updateAthleteBatches(gy,alpha){
+  const depthFunc=alpha<1?THREE.EqualDepth:THREE.LessEqualDepth;
+  gy.body.material.depthFunc=depthFunc;
+  gy.body.material.opacity=alpha;
+  for(let i=0;i<gy.batches.length;i++){
+    const batch=gy.batches[i];
+    batch.mesh.visible=gy.g.visible;
+    batch.mesh.material.uniforms.alpha.value=alpha;
+    batch.mesh.material.depthFunc=depthFunc;
+    if(batch.depth)batch.depth.visible=alpha<1&&gy.g.visible;
     for(let j=0;j<batch.parts.length;j++){
       const part=batch.parts[j];
       if(part.visible&&part.parent.visible){
         tmpM.multiplyMatrices(cam.matrixWorldInverse,part.matrixWorld).toArray(batch.matrices,j*16);
       }else batch.matrices.fill(0,j*16,j*16+16);
     }
-  }
-  for(let i=0;i<gy.layers.length;i++){
-    const m=gy.layers[i];
-    m.material.depthFunc=alpha<1?THREE.EqualDepth:THREE.LessEqualDepth;
-    m.material.opacity=alpha;
   }
 }
 
@@ -658,7 +691,7 @@ function makeGuy(col,band,rotY){
     [new THREE.CylinderGeometry(0.108,0.108,0.003,28).scale(0.91,1,1.05).rotateX(Math.PI/2).translate(0,0,0.013),0xe43d40],
     [new THREE.CylinderGeometry(0.108,0.108,0.003,28).scale(0.91,1,1.05).rotateX(Math.PI/2).translate(0,0,-0.013),0x212338]
   ],0.009);
-  if(!cpu)prepareAthleteDepth(gy);
+  batchAthlete(gy,cpu);
   return gy;
 }
 
@@ -765,13 +798,17 @@ const camBase=new THREE.Vector3(0,4.9,HL+3.35),look=new THREE.Vector3(0,TY,0.12)
 const tv=new THREE.Vector3(),eyeDirection=new THREE.Vector3(),ax=new THREE.Vector3(),trailCol=new THREE.Color();
 cam.position.copy(camBase);cam.lookAt(look);cam.updateMatrixWorld();
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
-const MODECOL={drive:0xffffff,slice:0x4fb8ff,smash:0xff2d55};
+const MODECOL={drive:0xffffff,slice:0x4fb8ff,smash:0xff2d55,lob:0x80e8ff};
 
 const modeLabels={};
 for(const name of Object.keys(MODECOL)){
   const title=name.toUpperCase();
-  modeLabels[name]=[title+' + spin desno',title,title+' + spin levo'];
+  modeLabels[name]=[];
+  for(const prefix of ['','BH / ','FH / '])for(const side of [' + spin desno','',' + spin levo']){
+    modeLabels[name].push(prefix+title+side);
+  }
 }
+const smashHints=modeLabels.drive.map(label=>label+' + SPACE');
 let shownMode='';
 function lookAtBall(gy){
   gy.head.worldToLocal(tv.copy(visualBall()));
@@ -920,8 +957,9 @@ function animateGuy(p,index,dt){
   gy.palmLift=spring(sp.lift,toss?poseEase((0.42-remaining)/0.28)*poseEase(remaining/0.14):0,40,dt);
 
   if(serving)gy.shotMode=toss?S.serveMode:'drive';
-  else if(guide&&(queued||!player)){
-    gy.shotMode=player?p.q.mode:p.mode||'drive';
+  else if(guide){
+    gy.shotMode=player?(queued?p.q.mode:curMode()):p.mode||'drive';
+    if(gy.shotMode==='smash'&&guide.y<TY+0.42)gy.shotMode='drive';
   }else if(!active&&!guide)gy.shotMode='drive';
 
   const highBall=guide&&guide.y>TY+0.42;
@@ -1008,8 +1046,12 @@ function animateGuy(p,index,dt){
   const high=!player&&highBall&&style==='drive';
   const overhead=spring(sp.overhead,style==='smash'?1:high?0.76:0,55,dt);
   const guard=spring(sp.guard,style==='block'?1:style==='defend'?0.62:0,48,dt);
-  const low=spring(sp.low,style==='low'?1:0,48,dt);
-  const wide=spring(sp.wide,style==='stretch'?1:0,48,dt);
+  // Reach and height also shape smashes and lobs, independent of shot type.
+  const reaching=guide||afterContact;
+  const drop=reaching?poseEase((TY+0.04-gy.contact.y)/0.28):0;
+  const extension=reaching?poseEase((Math.max(Math.abs(gy.contact.x-px),(gy.contact.z-pz)*dir-0.06)-0.55)/0.35):0;
+  const low=spring(sp.low,style==='low'?1:drop,48,dt);
+  const wide=spring(sp.wide,style==='stretch'?1:extension,48,dt);
   const lob=spring(sp.lob,style==='lob'?1:0,48,dt);
   const chop=spring(sp.chop,style==='chop'?1:0,48,dt);
   const power=1-0.81*guard-0.42*wide-0.28*low;
@@ -1027,13 +1069,15 @@ function animateGuy(p,index,dt){
     gy.serveTop=clamp((ball.w.x*ball.v.z-ball.w.z*ball.v.x)/(260*Math.hypot(ball.v.x,ball.v.z)||1),-1,1);
     gy.serveSide=clamp(ball.w.y/260,-1,1);
   }
-  const preview=slice?-0.67:smash?0.19:service?0.27:0.77;
+  const preview=service?(slice?-170:gy.shotMode==='smash'?135:90)/260:
+    slice?-1:smash?0.19:style==='lob'?0.36:1;
   const top=spring(sp.top,afterContact?(service?gy.serveTop:p.spinT)??preview:
-    clamp(preview-(queued?dragAmt(p.q.dy,120)*170/260:0),-1,1),66,dt);
+    clamp(preview-(queued?dragAmt(p.q.dy)*(style==='lob'?105:300)/260:0),-1,1),66,dt);
   const sideSpin=spring(sp.side,afterContact?(service?gy.serveSide:p.spinS)??0:
-    player&&(queued||toss)?clamp(sideIn()*(toss?150:230)/260-(queued?dragAmt(p.q.dx,120):0),-1,1):0,66,dt);
+    toss?S.serveSpin/260:queued?clamp(brushSide(p.q)/260,-1,1):0,66,dt);
   const launch=player?1:poseEase(recovery/0.30);
-  const air=spring(sp.air,smash*(afterContact?launch*(1-recovery**2):poseEase((0.18-remaining)/0.18)*gy.prep),48,dt);
+  const jump=poseEase((gy.contact.y-TY-0.42)/0.6)*(1-0.55*wide);
+  const air=spring(sp.air,smash*jump*(afterContact?launch*(1-recovery**2):poseEase((0.18-remaining)/0.18)*gy.prep),48,dt);
   const reach=clamp(((gy.contact.x-px)*dir+0.29)*1.45,-0.65,1);
   const lunge=spring(sp.hip,clamp(gy.runX*0.14+gy.leanX*0.13-hand*recoil*0.63
     +reach*strike*(1-air)-hand*wide*load*0.74+back*finish*0.38*power,-1,1),54,dt);
@@ -1072,10 +1116,10 @@ function animateGuy(p,index,dt){
   // Anchor the backswing beside the knee or in front of the abdomen.
   const tuck=back*(1-compact)*(1-overhead);
   const set=poseEase(wind)*Math.max(drive+tuck,lob,chop);
-  const setX=gy.torso.position.x-0.47+0.66*back;
+  const setX=gy.torso.position.x-0.47+0.66*back+0.10*tuck;
   const setY=hipY-0.18+0.44*back+chop*(0.68-0.33*back)-lob*back*0.32;
   const setZ=0.025+0.39*back;
-  const across=(0.32-contactX)*(1-back)-0.25*back;
+  const across=(0.32-contactX)*(1-back)-(0.29+0.10*transfer)*back;
   const highFinish=drive*finish;
   const targetX=idleX+(contactX-idleX)*strike;
   const targetY=idleY+(contactY-idleY)*strike;
@@ -1102,7 +1146,7 @@ function animateGuy(p,index,dt){
   const brush=u*(1-u*u)**2*load*power;
   gy.arm.position.x+=brush*(0.19*sideSpin+0.23*compact);
   gy.arm.position.y+=brush*(0.25*top-0.22*overhead-0.12*compact+0.32*lob-0.16*chop);
-  gy.arm.position.z+=brush*0.09;
+  gy.arm.position.z+=brush*(0.09+0.16*back*(1-guard));
   // Local +Z is the face normal. Positive X rotation closes it (normal down).
   paddleEuler.set(
     spring(sp.wristX,-0.10*(1-strike)+0.49*top*strike-0.50*wind*overhead
@@ -1163,13 +1207,13 @@ function animateGuy(p,index,dt){
 
 // Reject misses cheaply before testing the actual silhouette.
 const coverOrigin=new THREE.Vector3(),coverRay=new THREE.Vector3();
-const coverInverse=new THREE.Matrix4(),coverLine=new THREE.Ray(coverOrigin,coverRay);
+const coverLine=new THREE.Ray(coverOrigin,coverRay);
 const coverA=new THREE.Vector3(),coverB=new THREE.Vector3(),coverC=new THREE.Vector3(),coverHit=new THREE.Vector3();
 function athleteCovers(gy,x,y,z){
   for(let i=0;i<gy.occluders.length;i++){
     const mesh=gy.occluders[i],geo=mesh.geometry;
     if(!mesh.visible)continue;
-    coverInverse.copy(mesh.matrixWorld).invert();
+    const coverInverse=mesh.coverInverse;
     coverOrigin.copy(cam.position).applyMatrix4(coverInverse);
     coverRay.set(x,y,z).applyMatrix4(coverInverse).sub(coverOrigin);
     const length=coverRay.length();
@@ -1273,6 +1317,10 @@ function render(dt){
   if(marker.visible&&S.pHit){const rem=S.pHit.t-S.rt,ms=1+clamp(rem,0,1)*3.5;marker.scale.set(ms,ms,ms);marker.material.color.set(P.q?0xffffff:rem<=0.42&&rem>=0.06?0x5cf2a6:0xffe14d)}
   const playerGuy=P.guy,mp=marker.position,markerRadius=0.055*marker.scale.x;
   playerGuy.g.updateMatrixWorld(true);
+  for(let i=0;i<playerGuy.occluders.length;i++){
+    const mesh=playerGuy.occluders[i];
+    if(mesh.visible)mesh.coverInverse.copy(mesh.matrixWorld).invert();
+  }
   let hidden=athleteCovers(playerGuy,b.x,b.y,b.z);
   for(let i=0;!hidden&&i<8;i++){
     const a=i*athleteTau/8,x=Math.cos(a),z=Math.sin(a);
@@ -1282,7 +1330,9 @@ function render(dt){
   const coverage=hidden?0.45:1;
   playerGuy.coverage.value+=(coverage-playerGuy.coverage.value)*(1-Math.exp(-26*dt));
   if(coverage===1&&playerGuy.coverage.value>0.995)playerGuy.coverage.value=1;
-  setAthleteFade(playerGuy,playerGuy.coverage.value);
+  updateAthleteBatches(playerGuy,playerGuy.coverage.value);
+  C.guy.g.updateMatrixWorld(true);
+  updateAthleteBatches(C.guy,1);
   // reticle + mode
   const mode=S.phase==='toss'?S.serveMode:P.q?.mode||curMode(),live=S.phase!=='menu'&&S.phase!=='over';
   const preview=S.phase==='toss'&&S.server===0&&S.preview;
@@ -1295,9 +1345,9 @@ function render(dt){
   reticle.position.set(aim.x,TY+0.004,S.phase==='serve'&&S.server===0?serveZ():aim.z);
   const rs=1+Math.sin(time*6)*0.08;reticle.scale.set(rs,rs,rs);retM.color.set(MODECOL[mode]);
   const ready=S.phase==='rally'&&S.last===1&&S.pHit&&!P.hitDone;
-  const spin=preview?Math.sign(preview.w.y):sideIn();
-  const label=(ready?(S.pHint>0?'FH / ':'BH / '):'')+modeLabels[mode][1+spin]+
-    (ready&&!P.q&&S.pHit.y>TY+0.42&&mode==='drive'?' + SPACE':'');
+  const spin=Math.sign(preview?preview.w.y:brushSide(P.q));
+  const labels=ready&&!P.q&&S.pHit.y>TY+0.42&&mode==='drive'?smashHints:modeLabels[mode];
+  const label=labels[(ready?(S.pHint>0?6:3):0)+1+spin];
   if(label!==shownMode){$('md').textContent=label;shownMode=label}
   updateCrowd(dt);
   if(msgT>0){msgT-=dt;if(msgT<=0)$('msg').style.opacity=0}

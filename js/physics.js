@@ -88,7 +88,13 @@ function solveShot(S,T,hs,top,side){
       const r=simUntil(mkB(S,d,hs,vy,w),2.5,1),q=r.b[0];
       const e=q?Math.hypot(q.x-T.x,q.z-T.z)+(r.net?5:0):10;
       if(e<bestE){bestE=e;best={v:{x:d.x*hs,y:vy,z:d.z*hs},w}}
-      if(e<0.015||!q||r.net)break;
+      if(e<0.007||!q||r.net)break;
+      // The bounce is quantised to a 240 Hz tick. Trim the pace by a
+      // fraction of a tick instead of chasing a depth error with aim.
+      if(e<0.05){
+        const along=(q.x-T.x)*d.x+(q.z-T.z)*d.z;
+        hs*=1-clamp(along/Math.max(1,Math.hypot(T.x-S.x,T.z-S.z)),-0.009,0.009);
+      }
       ax-=(q.x-T.x)*(it>2?0.7:1); // damped: strong side spin makes the curve sensitive to the aim
     }
     if(bestE<0.05)break;
