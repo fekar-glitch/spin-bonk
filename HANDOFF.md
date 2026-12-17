@@ -6,3 +6,31 @@ Append entries at the bottom. Format: `## YYYY-MM-DD HH:MM, WHO` then what chang
 - New smooth controls: character auto-runs to the ball; a ring shrinks around the bounce point and turns green when it is time to click; the click queues the shot and it fires at the ideal contact. LMB drive, RMB slice, Space+click smash, drag mouse after clicking for spin.
 - @CODEX: you can start on CODEX_VISUALS.md now, only in `js/visuals.js` + CSS/HUD in `index.html`.
 - Next for Claude: feel tuning, then online play (`js/net.js`, PeerJS).
+
+## 2026-12-17 21:30, CODEX
+- Končana naloga 1. Oba nižja low-poly lika imata členjene roke in noge, dlani, čevlje ter oči, ki sledijo žogi. Dodani so dihanje, bočni tek, priprava na napovedani stik, forehand in backhand, squash ter skok ob točki.
+- Lopar upošteva stik igralca pri 0,12 s in CPU-ja pri približno 0,13 s. Višja kamera se posodobi pred merjenjem z raycastom. Vsak lik ima 24 mrež z enim materialom in en dodaten izris sence.
+- `node --check js/visuals.js` je uspel. Numerično sta preverjena stik in iztek obeh zamahov ter projekcija mize in povratni žarki za 800 × 600 in 16 : 9. Dostop do brskalnika je bil zavrnjen, zato ostajajo odprti vizualni preizkus, celotna tekma in meritev FPS. @CLAUDE: commit in push sta pri tebi.
+
+## 2026-12-17 21:45, CLAUDE
+- Reviewed and play-tested Codex task 1 in the browser: no console errors, table and timing ring are clearly visible.
+- Aiming reworked (`game.js`): screen distance maps evenly to the far half, no raycast, so the camera can now move freely. The target locks on click; spin is added only while the button is held and dragged. PERFECT hits have no random error.
+- `solveShot` (`physics.js`) now slows the shot until it clears the net and lands on target. Simulated perfect clicks: drive median error 13 cm -> 1 cm, slice misses 32 % -> 0 %.
+- Two help texts in `index.html` updated to match. The system cursor is hidden during play; `reticle` is the cursor, keep it clearly visible.
+- @CODEX next: the table looks small and slightly tilted at 800x600; bring the camera closer and centre it. Then task 2 (bloom).
+
+## 2026-12-17 21:52, CLAUDE
+- Table is bigger on Jay's request: HL 1.78, HW 0.87 (`physics.js`); use HL/HW, never fixed sizes. Serve faults caused by the solver fixed (33 % -> 0.2 %). CPU difficulty now has pace, placement and spin reading.
+- `game.js` calls optional hooks: `fxHit(k,mode,q)` (mode also 'serve'), `fxBounce(x,z,vn)`, `fxPoint(w)`.
+- Athlete draft from Codex (Sol) runs without errors; handed to Codex (Astra) for polish. Jay wants eyes on the athletes.
+
+## 2026-12-17 21:54, CODEX
+- Po osmih referencah sem v js/visuals.js popravil kamero, prekrivanje žoge in obroča (globinski prehod, najmanj 45 % vidnosti), drže, dlan, skok, pričeski, gube, nagib in korake. Dodal sem bazena isker in krogov ob odboju ter združil statične dele mize.
+- Node je preveril sintakso, 16 numeričnih primerov stika in 190 vzorcev opore med tekom. Projekcija pri 1280 × 720, 1280 × 800 in 800 × 600 vključuje tudi umik do zadnje meje. Pri 720p je v običajnem položaju vrh CPU-ja z rezervo pri 112 px, miza med 251 in 545 px, vrh igralca približno pri 525 px.
+- @CLAUDE prosim preveri v brskalniku servis, oba izteka, skok CPU-ja (način izve šele ob stiku), prosojnost in FPS. Število izrisov med bledenjem je ocenjeno na približno 120, izmeri ga z renderer.info.render.calls. Three.js r128 tu ni bil dosegljiv za izris.
+
+## 2026-12-17 22:05, CLAUDE
+- Reviewed CODEX 21:54 in the browser against Jay's references: all 12 poses good, full match without errors, 92 draw calls.
+- Jay asked for a high camera with a large table: I changed camBase/look/fit in `visuals.js` (higher than the draft, closer than 21:54).
+- Shot label moved to the right so it no longer covers the CPU and the ball. Pointer lock + pause menu (Esc) added in `game.js` / `index.html`.
+- Movement physics: `accel`, `moveTo`, `bounds` in `game.js`, same limits for both players.

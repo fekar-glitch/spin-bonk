@@ -19,7 +19,7 @@ canvas{display:block;cursor:crosshair}
 #b0 b{color:#4fd8ff}#b1 b{color:#ff8a3d}
 .mid{display:flex;align-items:center;padding:0 10px;font-size:12px;color:#889;border-inline:1px solid #2a2f40}
 .srv .nm::after{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--yel);margin-left:6px;box-shadow:0 0 8px var(--yel)}
-#pop{position:absolute;top:24%;left:50%;transform:translate(-50%,-50%);font:italic 800 56px/1 Rubik,sans-serif;opacity:0;text-shadow:0 4px 0 rgba(0,0,0,.45),0 0 24px currentColor;white-space:nowrap}
+#pop{position:absolute;top:44%;left:82%;transform:translate(-50%,-50%);font:italic 800 clamp(28px,3.4vw,58px)/1 Rubik,sans-serif;opacity:0;text-shadow:0 4px 0 rgba(0,0,0,.45),0 0 24px currentColor;white-space:nowrap}
 #pop small{display:block;font:500 18px Rubik,sans-serif;color:#dfe3ee;text-align:center;margin-top:8px;text-shadow:none}
 #pop.go{animation:pop 1.1s ease-out forwards}
 @keyframes pop{0%{opacity:0;transform:translate(-50%,-50%) scale(.4) rotate(-6deg)}15%{opacity:1;transform:translate(-50%,-50%) scale(1.15) rotate(2deg)}30%{transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-70%)}}
@@ -29,7 +29,7 @@ canvas{display:block;cursor:crosshair}
 #hud2{position:absolute;left:16px;bottom:14px;display:flex;gap:8px;flex-wrap:wrap}
 .chip{background:rgba(10,12,20,.85);border:1px solid #2a2f40;border-radius:10px;padding:6px 12px;font-size:14px;font-weight:700}
 #md{color:var(--yel)}
-#keys{position:absolute;right:16px;bottom:14px;max-width:min(560px,55vw);text-align:right;font-size:13px;color:#8d93a6}
+#keys{position:absolute;right:16px;bottom:14px;max-width:min(300px,26vw);text-align:right;font-size:13px;color:#8d93a6}
 .ov{position:absolute;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at center,rgba(7,8,13,.5),rgba(7,8,13,.93));pointer-events:auto;overflow:auto}
 .card{max-width:540px;margin:16px;padding:26px 30px;background:#0e1019;border:1px solid #2a2f40;border-radius:18px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
 .card h1{margin:0 0 6px;font:italic 800 52px/1.05 Rubik,sans-serif;color:var(--acc);text-shadow:0 0 30px rgba(255,45,85,.45)}
@@ -39,13 +39,14 @@ canvas{display:block;cursor:crosshair}
 kbd{font:600 13px Rubik,sans-serif;background:#1c2030;border:1px solid #33394d;border-bottom-width:2px;border-radius:5px;padding:1px 6px;color:#fff}
 button{font:700 18px Rubik,sans-serif;color:#fff;background:var(--acc);border:0;border-radius:12px;padding:12px 28px;min-height:44px;cursor:pointer;box-shadow:0 6px 0 #a3132f}
 button:hover{filter:brightness(1.1)}
+button.alt{background:#2a3046;box-shadow:0 6px 0 #161a28}
 button:active{transform:translateY(3px);box-shadow:0 3px 0 #a3132f}
 button:focus-visible,.diff label:focus-within{outline:3px solid var(--yel);outline-offset:3px}
 .diff{display:flex;gap:8px;margin:0 0 18px;flex-wrap:wrap}
 .diff label{font-size:15px;color:#cfd3e0;background:#161a28;border:1px solid #2a2f40;border-radius:10px;padding:9px 14px;cursor:pointer;min-height:44px;display:flex;align-items:center;gap:6px}
 .diff input{accent-color:var(--acc)}
 .hide{display:none!important}
-@media(max-width:700px){#keys{display:none}#pop{font-size:40px}.card h1{font-size:40px}}
+@media(max-width:700px){#keys{display:none}.card h1{font-size:40px}}
 @media(prefers-reduced-motion:reduce){#pop.go{animation-duration:.01s}}
 </style>
 </head>
@@ -55,7 +56,7 @@ button:focus-visible,.diff label:focus-within{outline:3px solid var(--yel);outli
  <div id="pop"></div>
  <div id="msg"><div id="m1"></div><div id="m2"></div></div>
  <div id="hud2"><span class="chip">Udarec: <span id="md">DRIVE</span></span><span class="chip" id="as">Pomoč: vklop</span></div>
- <div id="keys">Klikni ko se krog zazeleni · levi klik drive · desni klik slice · preslednica + klik smash · povleci miško gor/dol/levo/desno za spin · WASD ročno gibanje</div>
+ <div id="keys">Klikni ko se krog zazeleni · levi klik drive · desni klik slice · preslednica + klik smash · drži klik in povleci za spin · WASD ročno gibanje</div>
  <div id="menu" class="ov"><div class="card">
   <h1>Spin Bonk</h1>
   <p>Namizni tenis v 3D proti računalniku. Do 7 točk, zmaga z dvema točkama razlike.</p>
@@ -63,8 +64,8 @@ button:focus-visible,.diff label:focus-within{outline:3px solid var(--yel);outli
    <li>Lik teče sam. Ti meriš z miško, kam na nasprotno mizo gre žogica.</li>
    <li>Ko pride žogica, se okoli nje skrči krog. Klikni, ko se <b>zazeleni</b>: udarec se izvede ob pravem trenutku.</li>
    <li>Levi klik drive (topspin), desni klik slice (backspin), <kbd>preslednica</kbd> + klik smash na visoke žoge</li>
-   <li>Po kliku povleci miško: gor več topspina, dol backspin, levo ali desno zavije žogico</li>
-   <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> ročni premik, <kbd>H</kbd> izklopi samodejno gibanje</li>
+   <li>Žogica gre tja, kjer je bil krogec ob kliku. Za spin <b>drži klik</b> in povleci: gor več topspina, dol backspin, levo ali desno zavije žogico</li>
+   <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> ročni premik, <kbd>H</kbd> izklopi samodejno gibanje, <kbd>Esc</kbd> pavza in sprosti miško</li>
   </ul>
   <div class="diff" role="radiogroup" aria-label="Težavnost">
    <label><input type="radio" name="df" id="df-easy" value="easy">Lahko</label>
@@ -73,6 +74,7 @@ button:focus-visible,.diff label:focus-within{outline:3px solid var(--yel);outli
   </div>
   <button id="go">Igraj</button>
  </div></div>
+ <div id="pause" class="ov hide"><div class="card"><h1>Pavza</h1><p>Miška je sproščena. Ko nadaljuješ, spet ostane v igri. Za pavzo pritisni <kbd>Esc</kbd>.</p><div class="diff"><button id="cont">Nadaljuj</button><button id="quit" class="alt">Meni</button></div></div></div>
  <div id="over" class="ov hide"><div class="card"><h1 id="ot">Zmaga!</h1><p id="op"></p><button id="again">Igraj znova</button></div></div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
