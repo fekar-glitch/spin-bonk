@@ -1,0 +1,106 @@
+// Spin Bonk: shared helpers + ball physics + shot solvers. OWNER: Claude. Pure, no DOM/Three.js except $.
+// Classic script: top-level names are shared with the other js/*.js files.
+const $=i=>document.getElementById(i);
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const rnd=(a,b)=>a+Math.random()*(b-a);
+const gauss=()=>(Math.random()+Math.random()+Math.random()-1.5)*1.15;
+
+// ================= PHYSICS (pure + deterministic, reusable for online play) =================
+const TY=0.76,HL=1.37,HW=0.7625,NH=0.1525,R=0.02;
+const G=9.81,KD=0.12,KM=0.0042,E_T=0.88,MU=0.22,E_F=0.5,DT=1/240,SW=0.34;
+
+function stepBall(b,dt,ev){
+  const p=b.p,v=b.v,w=b.w,s=Math.hypot(v.x,v.y,v.z);
+  // gravity + quadratic drag + Magnus (w x v)
+  v.x+=(-KD*s*v.x+KM*(w.y*v.z-w.z*v.y))*dt;
+  v.y+=(-G-KD*s*v.y+KM*(w.z*v.x-w.x*v.z))*dt;
+  v.z+=(-KD*s*v.z+KM*(w.x*v.y-w.y*v.x))*dt;
+  const py=p.y,pz=p.z;
+  p.x+=v.x*dt;p.y+=v.y*dt;p.z+=v.z*dt;
+  const d=1-0.12*dt;w.x*=d;w.y*=d;w.z*=d;
+  // net
+  if((pz>0)!==(p.z>0)&&Math.abs(p.x)<HW+0.15&&p.y-R<TY+NH&&p.y>TY-0.03){
+    if(p.y>TY+NH-R*0.6){v.z*=0.45;v.x*=0.8;v.y=Math.abs(v.y)*0.4+0.7;ev&&ev.push({t:'cord'})}
+    else{p.z=(pz>0?1:-1)*(R+0.002);v.z*=-0.12;v.x*=0.5;v.y*=0.4;w.x*=0.3;w.y*=0.3;w.z*=0.3;ev&&ev.push({t:'net'})}
+  }
+  // table: restitution + friction impulse on contact point (hollow sphere, I=2/3 m r^2)
+  if(v.y<0&&p.y-R<TY&&py-R>=TY-0.006&&Math.abs(p.x)<=HW+0.01&&Math.abs(p.z)<=HL+0.01){
+    p.y=TY+R;const vn=-v.y;
+    if(vn<0.08)v.y=0;
+    else{
+      v.y=vn*E_T;
+      const cx=v.x+w.z*R,cz=v.z-w.x*R;
+      let dx=-0.4*cx,dz=-0.4*cz;const lim=MU*(1+E_T)*vn,m=Math.hypot(dx,dz);
+      if(m>lim){dx*=lim/m;dz*=lim/m}
+      v.x+=dx;v.z+=dz;w.x-=1.5/R*dz;w.z+=1.5/R*dx;
+      ev&&ev.push({t:'table',x:p.x,z:p.z,side:p.z>0?0:1,vn});
+    }
+  }
+  // floor
+  if(p.y<R){p.y=R;if(v.y<0){const vn=-v.y;v.y=vn*E_F;v.x*=0.7;v.z*=0.7;if(vn>0.3&&ev)ev.push({t:'floor',vn})}}
+}
+const cloneB=b=>({p:{...b.p},v:{...b.v},w:{...b.w}});
+function simUntil(b,maxT,n){
+  const c=cloneB(b),ev=[],out=[];let net=false;const steps=maxT/DT;
+  for(let i=1;i<=steps;i++){
+    ev.length=0;stepBall(c,DT,ev);
+    for(const e of ev){
+      if(e.t==='net'||e.t==='cord')net=true;
+      else if(e.t==='table'){out.push({x:e.x,z:e.z,side:e.side,t:i*DT});if(out.length>=n)return{b:out,net}}
+      else if(e.t==='floor')return{b:out,net,floor:{x:c.p.x,z:c.p.z}};
+    }
+  }
+  return{b:out,net};
+}
+function trav(r,idx,S,d){
+  if(r.b.length>idx){const q=r.b[idx];return(q.x-S.x)*d.x+(q.z-S.z)*d.z}
+  if(r.net)return Math.abs(S.z)/Math.max(0.2,Math.abs(d.z))*0.98;
+  if(r.floor)return(r.floor.x-S.x)*d.x+(r.floor.z-S.z)*d.z;
+  return 1e3;
+}
+const mkB=(S,d,hs,vy,w)=>({p:{x:S.x,y:S.y,z:S.z},v:{x:d.x*hs,y:vy,z:d.z*hs},w:{x:w.x,y:w.y,z:w.z}});
+function vyFor(S,d,hs,w,want,idx){
+  let lo=-6,hi=5;
+  for(let k=0;k<20;k++){const vy=(lo+hi)/2;if(trav(simUntil(mkB(S,d,hs,vy,w),2.5,idx+1),idx,S,d)<want)lo=vy;else hi=vy}
+  return(lo+hi)/2;
+}
+function dirW(dx,dz,top,side){const L=Math.hypot(dx,dz)||1,d={x:dx/L,z:dz/L};return{d,w:{x:top*d.z,y:side,z:-top*d.x}}}
+// find launch velocity so the ball (with its spin) lands on T
+function solveShot(S,T,hs,top,side){
+  let best=null;
+  for(let tr=0;tr<4;tr++){
+    let ax=T.x,sol=null,r=null;
+    for(let it=0;it<3;it++){
+      const{d,w}=dirW(ax-S.x,T.z-S.z,top,side);
+      const want=(T.x-S.x)*d.x+(T.z-S.z)*d.z;
+      const vy=vyFor(S,d,hs,w,want,0);
+      sol={v:{x:d.x*hs,y:vy,z:d.z*hs},w};
+      r=simUntil(mkB(S,d,hs,vy,w),2.5,1);
+      if(r.b[0])ax-=r.b[0].x-T.x;else break;
+    }
+    best=sol;const q=r&&r.b[0];
+    if(q&&!r.net&&Math.abs(q.x)<HW&&Math.abs(q.z)<HL&&(q.z>0)===(T.z>0))break;
+    hs*=0.85;
+  }
+  return best;
+}
+// serve: first bounce on own half, second on target
+function solveServe(S,T,top,side){
+  const sg=S.z>0?1:-1;let ax=T.x,res=null;
+  for(let it=0;it<3;it++){
+    const{d,w}=dirW(ax-S.x,T.z-S.z,top,side);
+    const want1=Math.abs(S.z-sg*HL*0.75)/Math.abs(d.z),want2=(T.x-S.x)*d.x+(T.z-S.z)*d.z;
+    let lo=2,hi=11,vy=0;
+    for(let k=0;k<16;k++){
+      const hs=(lo+hi)/2;vy=vyFor(S,d,hs,w,want1,0);
+      const r=simUntil(mkB(S,d,hs,vy,w),2.5,2);
+      if(r.net)hi=hs;else if(trav(r,1,S,d)<want2)lo=hs;else hi=hs;
+    }
+    const hs=(lo+hi)/2;vy=vyFor(S,d,hs,w,want1,0);
+    res={v:{x:d.x*hs,y:vy,z:d.z*hs},w};
+    const r=simUntil(mkB(S,d,hs,vy,w),2.5,2);
+    if(r.b[1])ax-=r.b[1].x-T.x;else break;
+  }
+  return res;
+}
+
