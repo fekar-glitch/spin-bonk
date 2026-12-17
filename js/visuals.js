@@ -2,7 +2,8 @@
 // Classic script: top-level names are shared with the other js/*.js files.
 // ================= SCENE =================
 const renderer=new THREE.WebGLRenderer({antialias:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+let visualDpr=Math.min(devicePixelRatio,2);
+renderer.setPixelRatio(visualDpr);
 renderer.setSize(innerWidth,innerHeight);
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 document.body.prepend(renderer.domElement);
@@ -10,6 +11,34 @@ const cv=renderer.domElement;
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x07080d);scene.fog=new THREE.Fog(0x07080d,10,27);
 const cam=new THREE.PerspectiveCamera(37,innerWidth/innerHeight,0.05,80);
 addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()});
+// Average complete seconds, ignoring paused/hidden frames. A failed
+// upgrade backs off so a 60 Hz display at its limit cannot keep cycling.
+let sampleTime=0,sampleFrames=0,slowSeconds=0,fastSeconds=0;
+let upgradeDelay=12,sinceUpgrade=Infinity;
+function adaptResolution(dt){
+  if(!(dt>0)||document.hidden)return;
+  sampleTime+=dt;sampleFrames++;sinceUpgrade+=dt;
+  const ceiling=Math.min(devicePixelRatio,2);
+  if(sampleTime>=1){
+    const ms=sampleTime*1000/sampleFrames;
+    slowSeconds=ms>20?slowSeconds+1:0;
+    fastSeconds=ms<17.3?fastSeconds+1:0;
+    sampleFrames=sampleTime=0;
+  }
+  if(S.phase!=='serve'&&S.phase!=='point'&&S.phase!=='menu')return;
+  let next=Math.min(visualDpr,ceiling);
+  if(slowSeconds>=3)next=Math.min(ceiling,Math.max(1,next-0.25));
+  else if(fastSeconds>=upgradeDelay)next=Math.min(ceiling,next+0.125);
+  if(next===visualDpr)return;
+  if(next>visualDpr)sinceUpgrade=0;
+  else{
+    upgradeDelay=sinceUpgrade<10?Math.min(120,upgradeDelay*2):12;
+    sinceUpgrade=Infinity;
+  }
+  visualDpr=next;
+  renderer.setPixelRatio(next);
+  sampleFrames=sampleTime=slowSeconds=fastSeconds=0;
+}
 const std=(c,o)=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:0.6},o||{}));
 const bas=(c,o)=>new THREE.MeshBasicMaterial(Object.assign({color:c},o||{}));
 function mk(geo,mat,x,y,z,par){const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);(par||scene).add(m);return m}
@@ -17,20 +46,207 @@ const Box=(a,b,c)=>new THREE.BoxGeometry(a,b,c);
 
 scene.add(new THREE.HemisphereLight(0x8a96c8,0x0c0c14,0.55));
 const spot=new THREE.SpotLight(0xffffff,1.7,22,0.62,0.55,1);
-spot.position.set(0,7.5,0.4);spot.target.position.set(0,TY,0);spot.castShadow=true;spot.shadow.mapSize.set(1024,1024);spot.shadow.bias=-0.0005;
+spot.position.set(0,7.5,0.4);spot.target.position.set(0,TY,0);spot.castShadow=true;spot.shadow.mapSize.set(896,896);spot.shadow.bias=-0.0005;
 scene.add(spot,spot.target);
 const glow=new THREE.PointLight(0xff2d55,1.6,5,2);glow.position.set(0,0.3,0);scene.add(glow);
 
-const floor=mk(new THREE.PlaneGeometry(80,80),std(0x0b0d14,{roughness:0.85}),0,0,0);floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;
-const grid=new THREE.GridHelper(40,40,0x252b3d,0x151926);grid.position.y=0.002;scene.add(grid);
-[0xff2d55,0x4fd8ff,0xff2d55].forEach((c,i)=>{const r=mk(new THREE.TorusGeometry(14,0.04,6,120),bas(c),0,1.5+i*1.8,0);r.rotation.x=Math.PI/2});
+// Three open banks. Keep the camera end clear even during a deep retreat.
+const bankX=HW+2.36,bankZ=HL+2.80,bankStep=0.63,bankRise=0.38;
+const courtMap=arenaCanvas(1024,1024,(ctx,w,h)=>{
+  ctx.translate(w/2,h/2);ctx.scale(w/12,h/12);
+  ctx.fillStyle='#101324';ctx.fillRect(-6,-6,12,12);
+  const x=bankX-0.44,z=bankZ-0.43;
+  const surface=ctx.createLinearGradient(0,-z,0,z);
+  surface.addColorStop(0,'#22385a');surface.addColorStop(0.52,'#172841');surface.addColorStop(1,'#36233e');
+  ctx.fillStyle=surface;ctx.fillRect(-x,-z,2*x,2*z);
+  ctx.lineWidth=0.022;ctx.strokeStyle='#536381';ctx.strokeRect(-x,-z,2*x,2*z);
+  function reflection(px,pz,rx,rz,color){
+    ctx.save();ctx.translate(px,pz);ctx.scale(rx,rz);
+    const g=ctx.createRadialGradient(0,0,0,0,0,1);
+    g.addColorStop(0,color);g.addColorStop(1,'transparent');
+    ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore();
+  }
+  reflection(0,0,HW+0.85,HL+0.84,'rgba(2,3,14,0.94)');
+  for(const side of [-1,1]){
+    ctx.fillStyle=side<0?'#37769b':'#9a405e';
+    ctx.fillRect(-x,side*(z+0.09)-0.025,2*x,0.05);
+    ctx.fillRect(side*x-0.055,-0.025,0.11,0.05);
+    ctx.fillRect(side*(x-0.18)-0.015,-0.35,0.03,0.70);
+    for(const end of [-1,1]){
+      const light=end<0?'rgba(75,186,255,0.32)':'rgba(255,60,107,0.28)';
+      const poolZ=end<0?-z+0.40:2.74;
+      reflection(side*2.35,poolZ,0.85,2.1,light);
+      reflection(side*2.35,poolZ,0.18,1.3,light);
+      ctx.fillStyle=end<0?'#4487a8':'#a44968';
+      for(let j=0;j<3;j++){
+        ctx.save();ctx.translate(side*(x-0.30-j*0.13),end*(z-0.14));
+        ctx.transform(1,0,side*end*0.65,1,0,0);ctx.fillRect(0,-0.08,0.07,0.16);ctx.restore();
+      }
+    }
+    reflection(side*HW,0,0.38,HL+0.24,'rgba(255,30,74,0.24)');
+  }
+});
+const floor=mk(new THREE.PlaneGeometry(12,12),std(0xffffff,{
+  map:courtMap,emissiveMap:courtMap,emissive:0x888888,roughness:0.68
+}),0,0,0);
+floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;
 
-// crowd of wobbly blobs
-const CN=240,crowd=new THREE.InstancedMesh(new THREE.SphereGeometry(0.32,7,5),std(0xffffff,{flatShading:true,roughness:0.8}),CN);
-const cData=[],pal=[0xff2d55,0x4fd8ff,0xffe14d,0x8a7dff,0x5cf2a6,0xff8a3d,0xeeeeee],tmpM=new THREE.Matrix4(),tmpC=new THREE.Color();
-for(let i=0;i<CN;i++){const row=i%4,a=(i/CN)*Math.PI*2+row*0.4,r=8.5+row*1.3;cData.push({x:Math.sin(a)*r,z:Math.cos(a)*r,y:0.35+row*0.75,ph:rnd(0,6),s:rnd(0,1.5)});crowd.setColorAt(i,tmpC.set(pal[i%pal.length]))}
-scene.add(crowd);
-for(let row=0;row<4;row++){const t=mk(new THREE.TorusGeometry(8.5+row*1.3,0.09,4,90),std(0x1a1e2c),0,row*0.75,0);t.rotation.x=Math.PI/2}
+const tmpM=new THREE.Matrix4(),cData=[];
+for(let row=0;row<4;row++){
+  const x=bankX+0.38+row*bankStep,z=bankZ+0.38+row*bankStep;
+  function seat(px,pz,delay){
+    cData.push({x:px,z:pz,y:0.15+row*bankRise,delay:delay+row*0.024,
+      ph:rnd(0,6.28),w:rnd(0.52,0.61),h:rnd(0.67,0.84)});
+  }
+  for(let i=-5-row;i<=5+row;i++){
+    const px=i*0.60+(row%2-0.5)*0.24;
+    seat(px,-z,0.34+px*0.15/x);
+  }
+  for(const side of [-1,1])for(let i=0;i<12+row;i++){
+    const pz=-z+0.59+i*0.61+row%2*0.20;
+    seat(side*x,pz,0.34+side*(0.15+(pz+z)*0.016));
+  }
+}
+// One illustrated atlas keeps the eyes untinted and all fans in one draw.
+const fanAtlas=arenaCanvas(1024,512,ctx=>{
+  const colors=['#a34660','#367993','#aa8045','#65549c','#387c76','#aa6049','#646e97','#965182'];
+  for(let i=0;i<8;i++){
+    ctx.save();ctx.translate(i%4*256,Math.floor(i/4)*256);
+    function oval(x,y,w,h,fill,stroke=0,angle=0){
+      ctx.beginPath();ctx.ellipse(x,y,w,h,angle,0,Math.PI*2);
+      ctx.fillStyle=fill;ctx.fill();
+      if(stroke){ctx.lineWidth=stroke;ctx.strokeStyle='#151323';ctx.stroke()}
+    }
+    const ink='#151323',body=colors[i],tilt=i%2?1:-1;
+    oval(128,133,91,108,body,11);
+    for(const side of [-1,1]){
+      oval(128+side*94,154+side*tilt*24,21,35,body,9,side*0.48);
+      const x=128+side*35,y=103+side*tilt*5;
+      oval(x,y,33,side===tilt?41:35,'#c7bdba',8);
+      oval(x-side*6,y+6,14,18,ink);
+      oval(x-side*6+4,y,4,5,'#dfd2bd');
+      oval(x+side*23,151,14,5,'#542742');
+    }
+    oval(128,166,19+i%3*4,11+i%4*4,ink);
+    oval(128,171+i%4*4,12,5,'#b95565');
+    ctx.restore();
+  }
+});
+const CN=cData.length,fanGeo=new THREE.PlaneGeometry(1,1);
+const tiles=new Float32Array(CN*2);
+for(let i=0;i<CN;i++){
+  const tile=Math.floor(rnd(0,8));
+  tiles[2*i]=tile%4;tiles[2*i+1]=Math.floor(tile/4);
+}
+fanGeo.setAttribute('tile',new THREE.InstancedBufferAttribute(tiles,2));
+const crowd=new THREE.InstancedMesh(fanGeo,new THREE.ShaderMaterial({
+  uniforms:{atlas:{value:fanAtlas}},
+  vertexShader:`
+    attribute vec2 tile;
+    varying vec2 vUv;
+    void main(){
+      vUv=(tile+uv)*vec2(0.25,0.5);
+      gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+    }`,
+  fragmentShader:`
+    uniform sampler2D atlas;
+    varying vec2 vUv;
+    void main(){
+      vec4 c=texture2D(atlas,vUv);
+      if(c.a<0.5) discard;
+      gl_FragColor=vec4(c.rgb*0.79,1.);
+    }`
+}),CN);
+crowd.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+crowd.frustumCulled=false;scene.add(crowd);
+function updateCrowd(dt){
+  crowdJ=Math.max(0,crowdJ-dt*0.7);
+  const energy=reduce?0:poseEase(((S.rally||0)-3)/12);
+  for(let j=0;j<sparkPool.length;j++)sparkPool[j].wave+=dt;
+  for(let i=0;i<CN;i++){
+    const c=cData[i],u=clamp((1-crowdJ-c.delay)/0.28,0,1);
+    let jump=reduce?0:Math.sin(Math.PI*u)**2;
+    if(!reduce)for(let j=0;j<sparkPool.length;j++){
+      const s=sparkPool[j],t=(s.wave-c.delay*0.42)/0.31;
+      if(t>0&&t<1)jump+=s.waveHeight*Math.sin(Math.PI*t)**2;
+    }
+    jump=Math.min(1.05,jump);
+    const breath=reduce?0:(0.018+energy*0.009)*Math.sin(time*3+c.ph);
+    const h=c.h+breath+jump*0.08;
+    tmpM.makeRotationFromQuaternion(cam.quaternion).scale(tv.set(c.w,h,1));
+    tmpM.setPosition(c.x,c.y+h*0.42+jump*0.27,c.z);
+    crowd.setMatrixAt(i,tmpM);
+  }
+  crowd.instanceMatrix.needsUpdate=true;
+}
+
+// Batch the risers, illuminated step noses and padded barriers.
+function buildStands(){
+  const blocks=[];
+  function bank(x,z,y,h,depth,color){
+    blocks.push([0,y,-z,2*x+depth,h,depth,color]);
+    for(const side of [-1,1])blocks.push([side*x,y,(3-z)/2,depth,h,z+3,color]);
+  }
+  for(let row=0;row<4;row++){
+    const x=bankX+0.38+row*bankStep,z=bankZ+0.38+row*bankStep,h=0.15+row*bankRise;
+    bank(x,z,h/2,h,bankStep,row%2?0x191c34:0x222944);
+    bank(x-bankStep/2,z-bankStep/2,h-0.032,0.038,0.032,0x405278);
+  }
+  bank(bankX,bankZ,0.245,0.49,0.14,0x14162c);
+  bank(bankX,bankZ,0.49,0.034,0.15,0x49517b);
+  bank(bankX-0.07,bankZ-0.07,0.056,0.022,0.015,0x993551);
+  const stands=new THREE.InstancedMesh(Box(1,1,1),bas(0xffffff),blocks.length);
+  const color=new THREE.Color();
+  blocks.forEach(([x,y,z,w,h,d,c],i)=>{
+    stands.setMatrixAt(i,tmpM.makeScale(w,h,d).setPosition(x,y,z));
+    stands.setColorAt(i,color.set(c));
+  });
+  stands.frustumCulled=false;scene.add(stands);
+
+  const banner=arenaCanvas(512,128,ctx=>{
+    ctx.fillStyle='#242541';ctx.fillRect(0,0,512,128);
+    ctx.transform(1,0,-0.18,1,12,0);
+    ctx.font='900 72px Arial, sans-serif';ctx.textAlign='center';
+    ctx.fillStyle='#a5bada';ctx.fillText('SPIN',154,90,177);
+    ctx.fillStyle='#ed547b';ctx.fillText('BONK',353,90,209);
+    for(const x of [18,38,461,481])ctx.fillRect(x,36,11,56);
+  });
+  const signs=new THREE.InstancedMesh(new THREE.PlaneGeometry(1.54,0.38),bas(0xffffff,{map:banner}),6);
+  let i=0;
+  for(const side of [-1,1]){
+    signs.setMatrixAt(i++,tmpM.makeTranslation(side*1.93,0.275,-bankZ+0.074));
+    for(const z of [-3.02,-0.64]){
+      signs.setMatrixAt(i++,tmpM.makeRotationY(-side*Math.PI/2).setPosition(side*(bankX-0.074),0.275,z));
+    }
+  }
+  signs.frustumCulled=false;scene.add(signs);
+
+  // Soft shafts stay beside the court. The far pair sits behind the back rail.
+  const shaft=arenaCanvas(128,256,(ctx,w,h)=>{
+    for(let y=0;y<h;y++){
+      const t=y/h,r=10+54*t;
+      const g=ctx.createLinearGradient(64-r,0,64+r,0);
+      g.addColorStop(0,'transparent');g.addColorStop(0.5,'white');g.addColorStop(1,'transparent');
+      ctx.globalAlpha=Math.sin(t*Math.PI)**0.55;ctx.fillStyle=g;ctx.fillRect(0,y,w,1);
+    }
+  });
+  // Match the widening light cone, trimming only transparent texels.
+  const cone=new THREE.PlaneGeometry(1.42,4.6,1,1);
+  for(let i=0;i<2;i++){
+    const u=i?0.60:0.40;
+    cone.attributes.position.setX(i,(u-0.5)*1.42);
+    cone.attributes.uv.setX(i,u);
+  }
+  const beams=new THREE.InstancedMesh(cone,
+    bas(0xffffff,additiveMap(shaft,0.15)),4);
+  i=0;
+  for(const side of [-1,1])for(const end of [-1,1]){
+    beams.setMatrixAt(i,tmpM.makeRotationZ(-side*0.35).setPosition(side*3.14,2.16,end<0?-bankZ-0.18:2.74));
+    beams.setColorAt(i++,color.set(end<0?0x56baff:0xff416e));
+  }
+  beams.frustumCulled=false;beams.renderOrder=-3;scene.add(beams);
+}
+buildStands();
 
 // table
 const tableTop=mk(Box(HW*2,0.03,HL*2),std(0x0c0d12,{roughness:0.3,metalness:0.15}),0,TY-0.015,0);tableTop.receiveShadow=true;
@@ -64,9 +280,80 @@ for(const material of [neon,lm,legM]){
 const ballM=mk(new THREE.SphereGeometry(0.028,18,14),std(0xfff4e6,{emissive:0xffcf8a,emissiveIntensity:0.35,roughness:0.35}),0,TY+0.4,0);
 mk(new THREE.SphereGeometry(0.009,8,6),bas(0xff2d55),0.025,0,0,ballM);mk(new THREE.SphereGeometry(0.009,8,6),bas(0xff2d55),-0.025,0,0,ballM);
 const shadow=mk(new THREE.CircleGeometry(0.045,20),bas(0x000000,{transparent:true,opacity:0.55,depthWrite:false}),0,0,0);shadow.rotation.x=-Math.PI/2;
-const TN=50,trail=new THREE.InstancedMesh(new THREE.SphereGeometry(0.022,8,6),bas(0xffffff,{blending:THREE.AdditiveBlending,transparent:true,depthWrite:false}),TN);
-for(let i=0;i<TN;i++){trail.setColorAt(i,tmpC.set(0));trail.setMatrixAt(i,tmpM.makeTranslation(0,-5,0))}
-scene.add(trail);const th=[];
+// Bake light falloff once, keeping the glow below gameplay overlays.
+function arenaCanvas(w,h,paint){
+  const c=document.createElement('canvas');
+  c.width=w;c.height=h;
+  paint(c.getContext('2d'),w,h);
+  return new THREE.CanvasTexture(c);
+}
+function lightMap(stops){
+  return arenaCanvas(128,128,ctx=>{
+    const g=ctx.createRadialGradient(64,64,0,64,64,64);
+    for(const [t,a] of stops)g.addColorStop(t,'rgba(255,255,255,'+a+')');
+    ctx.fillStyle=g;ctx.fillRect(0,0,128,128);
+  });
+}
+function additiveMap(map,opacity){
+  return {map,opacity,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending};
+}
+const rimMap=arenaCanvas(512,1024,(ctx,w,h)=>{
+  const x=w*0.15/(HW+0.30),z=h*0.15/(HL+0.30);
+  ctx.strokeStyle=ctx.shadowColor='white';ctx.lineWidth=5;
+  for(const blur of [6,17,36,36]){
+    ctx.shadowBlur=blur;ctx.strokeRect(x,z,w-2*x,h-2*z);
+  }
+});
+// The central rectangle contains no rim glow. Keep the original UVs
+// on four strips to skip blending across most of the table.
+function rimGeometry(){
+  const w=2*HW+0.60,h=2*HL+0.60;
+  const geo=new THREE.PlaneGeometry(w,h,3,3);
+  const a=geo.attributes;
+  for(let i=0;i<16;i++){
+    const x=i%4,y=Math.floor(i/4);
+    const u=x===1?0.64/w:x===2?1-0.64/w:x/3;
+    const v=y===1?1-0.64/h:y===2?0.64/h:1-y/3;
+    a.position.setXY(i,(u-0.5)*w,(v-0.5)*h);
+    a.uv.setXY(i,u,v);
+  }
+  const indices=Array.from(geo.index.array);
+  indices.splice(24,6);
+  geo.setIndex(indices);
+  return geo;
+}
+const rimLight=mk(rimGeometry(),
+  bas(0xff1746,additiveMap(rimMap,0.65)),0,TY+0.0025,0);
+rimLight.rotation.x=-Math.PI/2;rimLight.renderOrder=-2;
+
+const ballLight=new THREE.Sprite(new THREE.SpriteMaterial({
+  ...additiveMap(lightMap([[0,1],[0.20,0.8],[0.38,0.32],[0.7,0.06],[1,0]]),0.84),color:0xffb051
+}));
+ballLight.scale.setScalar(0.24);ballM.add(ballLight);
+// Show a small locator only where something hides the front of the ball.
+const ballLocator=new THREE.Sprite(new THREE.SpriteMaterial({
+  map:arenaCanvas(64,64,ctx=>{
+    ctx.fillStyle='#452333';ctx.beginPath();ctx.arc(32,32,31,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#fff5cb';ctx.beginPath();ctx.arc(32,32,25,0,Math.PI*2);ctx.fill();
+  }),depthFunc:THREE.GreaterDepth,depthWrite:false,opacity:0.94
+}));
+ballLocator.scale.setScalar(0.056);ballLocator.renderOrder=14;scene.add(ballLocator);
+
+const TN=56,th=[];
+const trailMap=lightMap([[0,1],[0.19,0.85],[0.28,0.30],[0.48,0.11],[0.8,0.02],[1,0]]);
+const trail=new THREE.InstancedMesh(new THREE.PlaneGeometry(0.17,0.17),
+  bas(0xffffff,additiveMap(trailMap,0.62)),TN);
+const jayColors=[];
+for(let i=0;i<TN;i++){
+  const color=new THREE.Color(0xffffff);
+  trail.setColorAt(i,color);
+  jayColors.push(color.setHSL((0.115+i/TN*0.94)%1,1,0.57)
+    .lerp(new THREE.Color(0xffcb39),0.38+0.62*(1-poseEase(i/12))));
+}
+trail.instanceColor.setUsage(THREE.DynamicDrawUsage);
+let jayTrail=false;
+trail.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+trail.frustumCulled=false;trail.renderOrder=-1;scene.add(trail);
 const reticle=new THREE.Group();scene.add(reticle);
 const retM=bas(0xffffff,{transparent:true,opacity:0.9,depthWrite:false});
 mk(new THREE.RingGeometry(0.06,0.08,36),retM,0,0,0,reticle).rotation.x=-Math.PI/2;
@@ -197,20 +484,59 @@ function athleteFadeMaterial(material){
 }
 function prepareAthleteDepth(gy){
   gy.layers=[];
-  const front=bas(0xffffff,{transparent:true,colorWrite:false});
-  const back=front.clone();back.side=THREE.BackSide;
-  gy.g.traverse(m=>{if(m.isMesh)gy.layers.push(m)});
-  for(const m of gy.layers){
-    m.renderOrder=12;
-    m.depthOnly=mk(m.geometry,m.material.side===THREE.BackSide?back:front,0,0,0,m);
-    m.depthOnly.renderOrder=11;
-    m.depthOnly.visible=false;
+  gy.depthBatches=[];
+  gy.g.traverse(m=>{
+    if(m.isMesh){m.renderOrder=12;gy.layers.push(m)}
+  });
+  // Two depth draws (paint and outline) instead of duplicating every
+  // limb draw on fade. Use the same model-view products as MeshBasic.
+  for(const side of [THREE.FrontSide,THREE.BackSide]){
+    const parts=gy.layers.filter(m=>m.material.side===side);
+    const matrices=new Float32Array(parts.length*16);
+    const vertices=[],ids=[];
+    for(let i=0;i<parts.length;i++){
+      const geo=parts[i].geometry,pos=geo.attributes.position;
+      const count=geo.index?geo.index.count:pos.count;
+      for(let j=0;j<count;j++){
+        const k=geo.index?geo.index.getX(j):j;
+        vertices.push(pos.getX(k),pos.getY(k),pos.getZ(k));
+        ids.push(i);
+      }
+    }
+    const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+    geo.setAttribute('partId',new THREE.Float32BufferAttribute(ids,1));
+    const material=new THREE.ShaderMaterial({
+      transparent:true,colorWrite:false,side,
+      uniforms:{partView:{value:matrices}},
+      vertexShader:`
+        attribute float partId;
+        uniform mat4 partView[${parts.length}];
+        void main(){
+          vec4 mvPosition=partView[int(partId)]*vec4(position,1.0);
+          gl_Position=projectionMatrix*mvPosition;
+        }`,
+      fragmentShader:'void main(){gl_FragColor=vec4(0.0);}'
+    });
+    const depth=mk(geo,material,0,0,0);
+    depth.renderOrder=11;depth.frustumCulled=false;depth.visible=false;
+    gy.depthBatches.push({depth,parts,matrices});
   }
 }
 function setAthleteFade(gy,alpha){
+  for(let i=0;i<gy.depthBatches.length;i++){
+    const batch=gy.depthBatches[i];
+    batch.depth.visible=alpha<1&&gy.g.visible;
+    if(!batch.depth.visible)continue;
+    for(let j=0;j<batch.parts.length;j++){
+      const part=batch.parts[j];
+      if(part.visible&&part.parent.visible){
+        tmpM.multiplyMatrices(cam.matrixWorldInverse,part.matrixWorld).toArray(batch.matrices,j*16);
+      }else batch.matrices.fill(0,j*16,j*16+16);
+    }
+  }
   for(let i=0;i<gy.layers.length;i++){
     const m=gy.layers[i];
-    m.depthOnly.visible=alpha<1;
     m.material.depthFunc=alpha<1?THREE.EqualDepth:THREE.LessEqualDepth;
     m.material.opacity=alpha;
   }
@@ -222,12 +548,12 @@ function makeGuy(col,band,rotY){
   scene.add(g);g.add(torso,arm);torso.add(head);
   g.rotation.y=rotY;head.position.set(0,0.423,0);
   const coverage={value:1};
-  const gy={g,torso,head,arm,rotY,coverage,occluders:[],arms:[],legs:[],eyes:[],pupils:[],
+  const gy={springs:poseSprings(),g,torso,head,arm,rotY,coverage,occluders:[],arms:[],legs:[],eyes:[],pupils:[],
     paint:cpu?athleteBodyMaterial:athleteFadeMaterial(athleteBodyMaterial),
     ink:cpu?athleteHullMaterial:athleteFadeMaterial(athleteHullMaterial),
     contact:new THREE.Vector3(),stride:0,runX:0,runZ:0,queue:0,prep:0,recoil:0,
     score:0,hopLeft:0,droop:0,serve:0,palmLift:0,swinging:false,contactSeen:false,
-    contactAt:0,contactPending:false,prepHand:1,shotMode:'drive',prevSwing:-1,
+    contactAt:0,contactPending:false,impact:null,prepHand:1,shotMode:'drive',prevSwing:-1,
     prevX:0,prevZ:0,vx:0,vz:0,leanX:0,leanZ:0,carryX:0,carryZ:0,feetReady:false};
   const skin=cpu?0xc88964:0xe9aa80,skinWarm=cpu?0xa95947:0xbc735a;
   const hair=cpu?0x292026:0x69402c,shorts=cpu?0x282630:0x182940;
@@ -315,7 +641,7 @@ function makeGuy(col,band,rotY){
         athleteEllipsoid(athleteWhite,0,0.018,0.072,0.031,0.006,0.009)
       ],0.010),
       hip:new THREE.Vector3(),knee:new THREE.Vector3(),ankle:new THREE.Vector3(),
-      plantX:0,plantZ:0,stepX:0,stepZ:0,inSwing:false,phase:0,yaw:side*0.22
+      plantX:0,plantZ:0,stepX:0,stepZ:0,inSwing:false,phase:0,startYaw:0,rate:0,height:0,yaw:side*0.22
     });
   }
   gy.fingers=part(gy.arms[1].hand,Array.from({length:4},(_,j)=>
@@ -341,16 +667,16 @@ for(let i=0;i<3;i++){
   ring.rotation.x=-Math.PI/2;ring.visible=false;
   dustPool.push({ring,age:1,power:0});
   const rays=new THREE.InstancedMesh(new THREE.OctahedronGeometry(1),
-    bas(0xffffff,{transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}),14);
+    bas(0xffffff,{transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}),22);
   rays.frustumCulled=false;rays.visible=false;scene.add(rays);
-  sparkPool.push({rays,age:1,power:0});
+  sparkPool.push({rays,age:1,power:0,wave:1,waveHeight:0});
 }
 function fxBounce(x,z,vn){
   if(reduce)return;
   const d=dustPool[dustNext++%dustPool.length];
   d.ring.position.set(x,TY+0.006,z);d.age=0;d.power=clamp(vn/4,0.22,1);
 }
-function fxPoint(w){visualPointWinner=w}
+function fxPoint(w){visualPointWinner=w;crowdJ=1}
 function updateImpacts(dt){
   for(let i=0;i<dustPool.length;i++){
     const d=dustPool[i],s=sparkPool[i];
@@ -382,13 +708,22 @@ function fxHit(index,mode,q=1){
   gy.contactPending=true;
   gy.contactAt=index===0||mode==='serve'?0.12:0.13;
   gy.contactSeen=false;
-  gy.shotMode=mode==='serve'?S.serveMode:mode;
+  const jay=mode==='jay';
+  gy.shotMode=jay?'smash':mode==='serve'?S.serveMode:mode;
   if(!reduce){
     const s=sparkPool[sparkNext++%sparkPool.length],strong=gy.shotMode==='smash';
-    s.age=0;s.power=(0.62+0.38*q)*(strong?1.55:1);
+    const power=clamp(0.52*q+0.48*Math.hypot(ball.v.x,ball.v.y,ball.v.z)/17,0,1);
+    s.age=s.wave=0;
+    s.power=jay?1.94:(0.55+0.55*power)*(strong?1.38:1);
+    s.waveHeight=(strong?0.34:0.17)*power;
+    if(strong||mode!=='serve'&&index===0&&q>0.88){
+      cameraPulse.age=0;
+      cameraPulse.amount=strong?0.008+0.005*power:0.003;
+    }
+    gy.impact=s.rays;
     s.rays.position.copy(gy.contact);
-    s.rays.material.color.set(strong?0xffab49:gy.shotMode==='slice'?0x86eaff:0xffefb2);
-    s.rays.count=strong?14:8;
+    s.rays.material.color.set(jay?0xffd343:strong?0xffab49:gy.shotMode==='slice'?0x86eaff:0xffefb2);
+    s.rays.count=jay?22:Math.round((strong?9:5)+5*power);
   }
 }
 
@@ -432,7 +767,7 @@ for(const name of Object.keys(MODECOL)){
 }
 let shownMode='';
 function lookAtBall(gy){
-  gy.head.worldToLocal(tv.copy(ballM.position));
+  gy.head.worldToLocal(tv.copy(visualBall()));
   for(let i=0;i<2;i++){
     const eye=gy.eyes[i];
     eyeDirection.subVectors(tv,eye).normalize();
@@ -440,40 +775,82 @@ function lookAtBall(gy){
   }
 }
 
-function poseFeet(gy,p,dir,dt,speed,run,lunge,recoil,air,cheer){
-  const distance=Math.hypot(p.x-gy.prevX,p.z-gy.prevZ);
+// Exact critically damped response to a linearly moving target. Preserve
+// velocity across changes of pose, including a late change of shot type.
+function poseSprings(){
+  const bank={};
+  for(const name of ('vx vz leanX leanZ queue serve palm lift prep recoil droop air hip height pitch yaw roll gaze '+
+    'shoulder wristX wristY wristZ x y z freeX freeY freeZ bend').split(' ')){
+    bank[name]={x:NaN,v:0,goal:0};
+  }
+  return bank;
+}
+function spring(s,goal,w,dt){
+  if(Number.isNaN(s.x))return s.x=s.goal=goal;
+  if(dt<=0)return s.x;
+  const rate=(goal-s.goal)/dt,e=Math.exp(-w*dt);
+  const x=s.x-s.goal+2*rate/w,v=s.v-rate,c=v+w*x;
+  s.goal=goal;
+  s.v=rate+(v-c*w*dt)*e;
+  return s.x=goal-2*rate/w+(x+c*dt)*e;
+}
+
+function visualBall(){return typeof ballR==='undefined'?ball.p:ballR}
+
+function stanceOffset(side,lunge,recoil){
+  return side*(0.295+recoil*0.065)+lunge*(side*lunge>0?0.21:-0.055);
+}
+function poseFeet(gy,px,pz,dir,dt,speed,run,lunge,recoil,air,cheer,remote){
+  const distance=Math.hypot(px-gy.prevX,pz-gy.prevZ);
   const reset=!gy.feetReady||distance>0.42;
-  gy.prevX=p.x;gy.prevZ=p.z;gy.feetReady=true;
-  const travel=reset?0:distance;
+  gy.prevX=px;gy.prevZ=pz;gy.feetReady=true;
+  const travel=reset?0:remote?Math.min(distance,speed*dt):distance;
   gy.stride=(gy.stride+travel/0.80)%1;
-  const lead=Math.min(0.20,speed*0.075)/Math.max(speed,0.01);
+  const lead=Math.min(0.18,speed*0.072)/Math.max(speed,0.01);
   const moveX=gy.runX*lead,moveZ=gy.runZ*lead;
-  const baseX=p.x*dir,baseZ=p.z*dir;
+  const baseX=px*dir,baseZ=pz*dir;
+  // Choose the foot furthest behind its next placement. A phase gate
+  // can skip a whole step while accelerating or reversing direction.
+  let nextFoot=-1,worst=0;
+  if(!reset&&!gy.legs[0].inSwing&&!gy.legs[1].inSwing){
+    for(let i=0;i<2;i++){
+      const side=2*i-1,leg=gy.legs[i];
+      const dx=baseX+stanceOffset(side,lunge,recoil)-leg.plantX;
+      const dz=baseZ+side*0.046-leg.plantZ;
+      const gap=Math.hypot(dx,dz),ahead=Math.hypot(dx+moveX,dz+moveZ);
+      const moving=speed>=0.55&&travel>0;
+      const need=moving?ahead:gap;
+      if(need>worst&&gap>(moving?0.045:remote?0.12:0.072)){
+        worst=need;nextFoot=i;
+      }
+    }
+  }
   for(let i=0;i<2;i++){
     const side=2*i-1,leg=gy.legs[i];
-    const phase=(gy.stride+i*0.5)%1;
-    const spread=side*(0.295+recoil*0.065)+lunge*(side*lunge>0?0.21:-0.055);
+    const spread=stanceOffset(side,lunge,recoil);
     const neutralX=baseX+spread,neutralZ=baseZ+side*0.046;
     if(reset){
       leg.plantX=leg.stepX=neutralX;
       leg.plantZ=leg.stepZ=neutralZ;
-      leg.inSwing=false;
+      leg.inSwing=false;leg.yaw=side*0.22;
     }
     let fx=leg.plantX,fz=leg.plantZ,lift=0;
     // Each half stride moves one foot. A short recovery step finishes a
     // partial stride at rest, without interpolating the supporting foot.
-    const error=Math.hypot(neutralX-fx,neutralZ-fz);
-    if(!leg.inSwing&&!reset&&!gy.legs[1-i].inSwing&&((travel>0&&phase<0.5&&error>0.055)
-      ||(speed<0.55&&error>0.09))){
+    if(i===nextFoot){
+      const adjust=speed<0.55;
       leg.inSwing=true;leg.stepX=fx;leg.stepZ=fz;leg.phase=0;
+      leg.startYaw=leg.yaw;
+      leg.rate=adjust?8.5:Math.max(8.5,speed/0.32);
+      leg.height=adjust?0.032:0.045+0.09*run;
     }
     if(leg.inSwing){
-      leg.phase=Math.min(1,leg.phase+Math.max(travel/0.40,dt*6.8));
+      leg.phase=Math.min(1,leg.phase+dt*leg.rate);
       const u=leg.phase,mix=poseEase(u);
       fx=leg.stepX+(neutralX+moveX-leg.stepX)*mix;
       fz=leg.stepZ+(neutralZ+moveZ-leg.stepZ)*mix;
-      lift=Math.sin(u*Math.PI)*(0.045+0.09*run);
-      leg.yaw+=(side*0.22+gy.runX*0.08-leg.yaw)*mix;
+      lift=Math.sin(u*Math.PI)**2*leg.height;
+      leg.yaw=leg.startYaw+(side*0.22+gy.runX*0.08-leg.startYaw)*mix;
       if(u===1)leg.inSwing=false;
     }
     leg.plantX=fx;leg.plantZ=fz;
@@ -489,16 +866,22 @@ function poseFeet(gy,p,dir,dt,speed,run,lunge,recoil,air,cheer){
 
 function animateGuy(p,index,dt){
   const gy=p.guy,player=index===0,dir=player?-1:1;
-  const follow=1-Math.exp(-15*dt);
+  dt=clamp(dt,0,0.05);
+  const px=p.rx??p.x,pz=p.rz??p.z,b=visualBall();
+  const sp=gy.springs,remote=!player&&typeof NET!=='undefined'&&NET.on;
+  // Network reconciliation moves the root even when the friend is still.
+  // Only transmitted movement intent drives acceleration and the gait.
+  const intent=remote?poseEase((Math.hypot(p.vx,p.vz)-0.16)/0.28):1;
+  const vx=p.vx*intent,vz=p.vz*intent;
   const inv=dir/Math.max(dt,0.001);
-  const ax=(p.vx-gy.vx)*inv,az=(p.vz-gy.vz)*inv;
-  const limit=(ax*gy.runX+az*gy.runZ<0?BRAKE:ACC);
+  const ax=(vx-gy.vx)*inv,az=(vz-gy.vz)*inv;
+  const limit=ax*gy.runX+az*gy.runZ<0?BRAKE:ACC;
   const gain=1/Math.max(limit,Math.hypot(ax,az));
-  gy.leanX+=(ax*gain-gy.leanX)*follow;
-  gy.leanZ+=(az*gain-gy.leanZ)*follow;
-  gy.vx=p.vx;gy.vz=p.vz;
-  gy.runX+=(p.vx*dir-gy.runX)*follow;
-  gy.runZ+=(p.vz*dir-gy.runZ)*follow;
+  gy.leanX=spring(sp.leanX,ax*gain,32,dt);
+  gy.leanZ=spring(sp.leanZ,az*gain,32,dt);
+  gy.vx=vx;gy.vz=vz;
+  gy.runX=spring(sp.vx,vx*dir,37,dt);
+  gy.runZ=spring(sp.vz,vz*dir,37,dt);
   const speed=Math.hypot(gy.runX,gy.runZ),run=poseEase(speed/2.5);
   const active=p.swingT>=0;
   const serving=S.server===index&&(S.phase==='serve'||S.phase==='toss');
@@ -508,27 +891,23 @@ function animateGuy(p,index,dt){
     : (p.hitDone?null:p.plan);
   const tossHeight=TY+0.3;
   const remaining=toss
-    ? (ball.v.y+Math.sqrt(Math.max(0,ball.v.y**2+2*G*(ball.p.y-tossHeight))))/G
+    ? (ball.v.y+Math.sqrt(Math.max(0,ball.v.y**2+2*G*(b.y-tossHeight))))/G
     : guide?guide.t-(player?S.rt:p.el):0;
   const queued=player&&!!p.q&&!!guide;
-  gy.queue+=((queued||!player?1:0)-gy.queue)*follow;
-  gy.serve+=((serving?1:0)-gy.serve)*follow;
-  const openPalm=serving?1:0;
-  gy.palmLift+=((toss?poseEase((0.42-remaining)/0.28)*poseEase(remaining/0.14):0)-gy.palmLift)*follow;
+  gy.queue=spring(sp.queue,queued||!player?1:0,38,dt);
+  gy.serve=spring(sp.serve,serving?1:0,30,dt);
+  const servePalm=spring(sp.palm,serving?(toss?poseEase((remaining-0.21)/0.24):1):0,47,dt);
+  gy.palmLift=spring(sp.lift,toss?poseEase((0.42-remaining)/0.28)*poseEase(remaining/0.14):0,40,dt);
 
   if(serving)gy.shotMode=toss?S.serveMode:'drive';
   else if(guide&&(queued||!player)){
     gy.shotMode=player?p.q.mode:p.mode||'drive';
   }else if(!active&&!guide)gy.shotMode='drive';
 
-  if(guide||toss){
-    gy.prep=poseEase(1-remaining/(toss?0.33:player?0.34:0.24));
-    gy.recoil=gy.prep*poseEase(remaining/0.115)*(0.30+gy.queue*0.70);
-    gy.prepHand=toss?1:player?S.pHint:p.hand;
-  }else if(!active){
-    gy.prep*=1-follow;
-    gy.recoil*=1-follow;
-  }
+  const prep=guide||toss?poseEase(1-remaining/(toss?0.33:player?0.34:0.24)):0;
+  gy.prep=spring(sp.prep,prep,62,dt);
+  gy.recoil=spring(sp.recoil,prep*poseEase(remaining/0.115)*(0.30+gy.queue*0.70),65,dt);
+  if(guide||toss)gy.prepHand=toss?1:player?S.pHint:p.hand;
   const hand=active?p.hand:gy.prepHand,forehand=hand===1;
   if(active&&!gy.contactPending&&(!gy.swinging||p.swingT+DT<gy.prevSwing)){
     gy.contactAt=player||S.serving?0.12:0.13;
@@ -539,17 +918,20 @@ function animateGuy(p,index,dt){
   // A render can span several physics ticks. Pin the first visible frame
   // to the actual hit, including CPU swings started late in a short rally.
   const firstContact=gy.contactPending;
-  if(firstContact)gy.contactAt=Math.min(gy.contactAt,p.swingT);
-  const afterContact=active&&p.swingT>=gy.contactAt;
+  if(firstContact){
+    gy.contactAt=Math.min(gy.contactAt,p.swingT);
+    gy.contact.copy(b);
+    if(gy.impact){gy.impact.position.copy(b);gy.impact=null}
+  }
+  const afterContact=active&&p.swingT>=gy.contactAt&&(!guide||firstContact);
   if(afterContact&&!gy.contactSeen){
     gy.contactSeen=true;
     gy.carryX=gy.runX*0.042;gy.carryZ=gy.runZ*0.042;
-    gy.prep=0;gy.recoil=0;
     if(gy.contactPending){
       gy.contactPending=false;
     }else if(p.sq&&S.last===index){
       const age=Math.max(0,p.swingT-gy.contactAt-DT);
-      gy.contact.set(ball.p.x-ball.v.x*age,ball.p.y-ball.v.y*age-0.5*G*age*age,ball.p.z-ball.v.z*age);
+      gy.contact.set(b.x-ball.v.x*age,b.y-ball.v.y*age-0.5*G*age*age,b.z-ball.v.z*age);
       if(S.serving)gy.shotMode=S.serveMode;
       else if(!player){
         // CPU picks its mode on the contact tick. Recover it from the
@@ -558,65 +940,78 @@ function animateGuy(p,index,dt){
         gy.shotMode=top<0?'slice':top<95?'smash':'drive';
       }
     }else if(!guide&&!toss&&S.last!==index){
-      gy.contact.set(p.x-hand*dir*0.42,TY+0.29,p.z+dir*0.34);
+      gy.contact.set(px-hand*dir*0.42,TY+0.29,pz+dir*0.34);
     }
   }else if(!afterContact){
     if(!gy.contactPending){
-      if(toss)gy.contact.set(ball.p.x,tossHeight,ball.p.z);
+      if(toss)gy.contact.set(b.x,tossHeight,b.z);
       else if(guide)gy.contact.set(guide.x,guide.y,guide.z);
-      else if(!active&&gy.prep<0.001)gy.contact.set(p.x-hand*dir*0.42,TY+0.29,p.z+dir*0.34);
+      else if(!active&&gy.prep<0.001)gy.contact.set(px-hand*dir*0.42,TY+0.29,pz+dir*0.34);
     }else if(!active)gy.contactPending=false;
   }
 
   if(S.score[index]>gy.score&&p.hop)gy.hopLeft=0.76;
   gy.score=S.score[index];
   gy.hopLeft=Math.max(0,gy.hopLeft-dt);
-  gy.droop+=((visualPointWinner===1-index?1:0)-gy.droop)*follow;
-  const cheer=Math.sin(Math.PI*gy.hopLeft/0.76);
+  gy.droop=spring(sp.droop,visualPointWinner===1-index?1:0,21,dt);
+  const cheer=Math.sin(Math.PI*gy.hopLeft/0.76)**2;
   const recovery=afterContact&&!firstContact?clamp((p.swingT-gy.contactAt-DT)/(SW-gy.contactAt-DT),0,1):0;
-  const finish=Math.sin(Math.PI*recovery)**2;
+  // The hips lead, then the shoulder and wrist follow. A small reverse
+  // pulse settles the racket without resetting any angular velocity.
+  const finish=Math.sin(Math.PI*clamp(recovery/0.95,0,1))**2
+    -0.07*Math.sin(Math.PI*poseEase((recovery-0.84)/0.16))**2;
+  const shoulder=spring(sp.shoulder,finish,58,dt);
   const strike=afterContact?1-poseEase(recovery):gy.prep;
-  const recoil=afterContact?0:gy.recoil;
+  const recoil=gy.recoil;
   const slice=gy.shotMode==='slice'?1:0,smash=gy.shotMode==='smash'?1:0;
   const launch=player?1:poseEase(recovery/0.30);
-  const air=smash*(afterContact?launch*(1-recovery**2):poseEase((0.18-remaining)/0.18)*gy.prep);
-  const reach=clamp(((gy.contact.x-p.x)*dir+0.29)*1.45,-0.65,1);
-  const lunge=clamp(gy.runX*0.14+gy.leanX*0.13-hand*recoil*0.63
-    +reach*strike*(1-air)+(forehand?0:finish*0.46),-1,1);
+  const air=spring(sp.air,smash*(afterContact?launch*(1-recovery**2):poseEase((0.18-remaining)/0.18)*gy.prep),48,dt);
+  const reach=clamp(((gy.contact.x-px)*dir+0.29)*1.45,-0.65,1);
+  const lunge=spring(sp.hip,clamp(gy.runX*0.14+gy.leanX*0.13-hand*recoil*0.63
+    +reach*strike*(1-air)+(forehand?0:finish*0.46),-1,1),54,dt);
   const breath=Math.sin(time*5.2+index)*0.014*(1-run);
   const bob=Math.cos(gy.stride*athleteTau*2)*0.027*run;
   const hop=cheer*0.20+air*0.27;
-  const hipY=0.705+breath+bob-0.118*Math.abs(lunge)-0.046*gy.serve-0.04*strike-0.04*gy.droop+cheer*0.038;
-  gy.g.position.set(p.x,hop,p.z);
+  const hipY=spring(sp.height,0.705+breath+bob-0.118*Math.abs(lunge)-0.046*gy.serve-0.04*strike-0.04*gy.droop+cheer*0.038,65,dt);
+  gy.g.position.set(px,hop,pz);
   gy.torso.position.set(lunge*0.15+gy.serve*0.075,hipY,0.018);
   gy.torso.rotation.set(
-    0.34+gy.runZ*0.026+gy.leanZ*0.22+gy.serve*0.12+gy.droop*0.21+strike*0.13-air*0.31-cheer*0.34,
-    hand*(-recoil*0.68+finish*0.68)+gy.serve*0.58+(forehand?0:0.73*strike),
-    -lunge*0.19-gy.leanX*0.24
+    spring(sp.pitch,0.34+gy.runZ*0.026+gy.leanZ*0.22+gy.serve*0.12+gy.droop*0.21+strike*0.13-air*0.31-cheer*0.34,46,dt),
+    spring(sp.yaw,hand*(-recoil*0.68+finish*0.68)+gy.serve*0.58+(forehand?0:0.73*strike),45,dt),
+    spring(sp.roll,-lunge*0.19-gy.leanX*0.24,46,dt)
   );
   gy.head.rotation.set(-gy.torso.rotation.x*0.70+gy.droop*0.38-cheer*0.24,0,cheer*0.10);
-  poseTarget.set((ball.p.x-p.x)*dir,ball.p.y-hipY-hop,(ball.p.z-p.z)*dir);
-  gy.head.rotation.y=clamp(Math.atan2(poseTarget.x,Math.max(0.2,poseTarget.z))-gy.torso.rotation.y,-0.57,0.57)*(1-cheer);
+  poseTarget.set((b.x-px)*dir,b.y-hipY-hop,(b.z-pz)*dir);
+  gy.head.rotation.y=spring(sp.gaze,clamp(Math.atan2(poseTarget.x,Math.max(0.2,poseTarget.z))-gy.torso.rotation.y,-0.57,0.57)*(1-cheer),38,dt);
 
   const step=Math.sin(gy.stride*athleteTau);
   const idleX=-0.42-gy.serve*0.10+cheer*0.05;
   const idleY=hipY+0.19-cheer*0.17-step*run*0.065-gy.droop*0.20;
   const idleZ=0.245-step*run*0.10-gy.serve*0.24;
-  const contactX=(gy.contact.x-p.x)*dir,contactZ=(gy.contact.z-p.z)*dir;
+  const contactX=(gy.contact.x-px)*dir,contactZ=(gy.contact.z-pz)*dir;
   gy.arm.position.set(
-    idleX+(contactX-idleX)*strike+recoil*(forehand?-0.26:-0.10)+finish*((forehand?0.46:0.18)+gy.carryX),
-    idleY+(gy.contact.y-idleY-hop)*strike+recoil*(0.10+slice*0.19+smash*0.98)
-      +finish*(0.43-slice*0.46+smash*0.10),
-    idleZ+(contactZ-idleZ)*strike+recoil*(forehand?-0.48:0.04)+finish*(0.09+gy.carryZ)
+    spring(sp.x,idleX+(contactX-idleX)*strike+recoil*(forehand?-0.26:-0.10)+finish*((forehand?0.46:0.18)+gy.carryX),43,dt),
+    spring(sp.y,idleY+(gy.contact.y-idleY-hop)*strike+recoil*(0.10+slice*0.19+smash*0.98)
+      +finish*(0.43-slice*0.46+smash*0.10),43,dt),
+    spring(sp.z,idleZ+(contactZ-idleZ)*strike+recoil*(forehand?-0.48:0.04)+finish*(0.09+gy.carryZ),43,dt)
   );
+  // Match the visible ball exactly without filtering the impact itself.
+  // Both ends of the constraint have zero slope.
+  const lock=afterContact?1-poseEase(recovery/0.54)
+    :guide||toss?poseEase(1-remaining/0.205):0;
+  if(lock>0){
+    poseTarget.set(contactX,gy.contact.y-hop,contactZ);
+    gy.arm.position.lerp(poseTarget,lock);
+  }
   paddleEuler.set(
-    -0.22+recoil*(forehand?-0.37:0.61)+slice*(0.74*strike-0.35*finish)-smash*finish*0.62,
-    -0.25+hand*(0.22*strike-1.10*recoil+1.04*finish),
-    0.46+(forehand?-0.44:-1.22)*strike+recoil*(forehand?0.81:-0.54)-hand*finish*0.77+cheer*2.15
+    spring(sp.wristX,-0.22+recoil*(forehand?-0.37:0.61)+slice*(0.74*strike-0.35*finish)-smash*shoulder*0.62,40,dt),
+    spring(sp.wristY,-0.25+hand*(0.22*strike-1.10*recoil+1.04*shoulder),40,dt),
+    spring(sp.wristZ,0.46+(forehand?-0.44:-1.22)*strike+recoil*(forehand?0.81:-0.54)-hand*shoulder*0.77+cheer*2.15,40,dt)
   );
   gy.arm.quaternion.setFromEuler(paddleEuler);
 
-  poseFeet(gy,p,dir,dt,speed,run,lunge,recoil,air,cheer);
+  const bend=spring(sp.bend,forehand?1.12:0.68,42,dt);
+  poseFeet(gy,px,pz,dir,dt,speed,run,lunge,recoil,air,cheer,remote);
   for(let i=0;i<2;i++){
     const side=2*i-1,leg=gy.legs[i],limb=gy.arms[i];
     leg.hip.set(side*0.087,hipY-0.018,-0.025);leg.hip.x+=gy.torso.position.x;
@@ -624,25 +1019,26 @@ function animateGuy(p,index,dt){
     connectAthleteLimb(leg.upper,leg.hip,leg.knee);
     connectAthleteLimb(leg.lower,leg.knee,leg.ankle);
 
-    limb.shoulder.set(side*0.167,0.326,0).applyQuaternion(gy.torso.quaternion).add(gy.torso.position);
+    limb.shoulder.set(side*0.167,0.326,-side*hand*shoulder*0.025).applyQuaternion(gy.torso.quaternion).add(gy.torso.position);
     if(i===0){
       paddleOffset.set(0,-0.156,0).applyQuaternion(gy.arm.quaternion);
       limb.hand.position.copy(gy.arm.position).add(paddleOffset);
       limb.hand.quaternion.copy(gy.arm.quaternion);
     }else{
-      const servePalm=openPalm*(toss?poseEase((remaining-0.21)/0.24):1);
       limb.hand.position.set(0.34+recoil*0.27+strike*0.24-air*0.18,hipY+0.18+cheer*0.58+strike*0.12-gy.droop*0.29+gy.palmLift*0.22,
         0.25+step*run*0.12-recoil*0.30-finish*0.09-cheer*0.20);
-      poseTarget.set((ball.p.x-p.x)*dir,ball.p.y-hop-0.047,(ball.p.z-p.z)*dir);
+      poseTarget.set((b.x-px)*dir,b.y-hop-0.047,(b.z-pz)*dir);
       if(toss)poseTarget.y=Math.min(poseTarget.y,TY+0.28);
       gy.fingers.visible=servePalm>0.01;gy.fingers.scale.y=servePalm;
-      limb.hand.position.lerp(poseTarget,servePalm);
+      const free=limb.hand.position;
+      free.set(spring(sp.freeX,free.x,53,dt),spring(sp.freeY,free.y,53,dt),spring(sp.freeZ,free.z,53,dt));
+      free.lerp(poseTarget,servePalm);
       limb.hand.rotation.set(servePalm*1.57,-servePalm*0.94,-0.28+cheer*0.39+servePalm*0.26,'YXZ');
       limb.hand.scale.set(1+cheer*0.2,1+servePalm*0.16,1-servePalm*0.44+cheer*0.24);
     }
     limb.wrist.copy(limb.hand.position);
     athleteIK(limb.shoulder,limb.wrist,limb.elbow,0.257,0.235,
-      side*(i===0&&forehand?1.12:0.68),-0.86+cheer*i*0.48,-0.26-recoil*0.35);
+      side*(i===0?bend:0.68),-0.86+cheer*i*0.48,-0.26-recoil*0.35);
     connectAthleteLimb(limb.upper,limb.shoulder,limb.elbow);
     connectAthleteLimb(limb.lower,limb.elbow,limb.wrist);
   }
@@ -672,29 +1068,85 @@ function athleteCovers(gy,x,y,z){
   return false;
 }
 
+// Stretch along world velocity, independently of the painted ball's spin.
+// Apply I + k vv^T to the three rotation columns, leaving translation alone.
+ballM.matrixAutoUpdate=false;
+const flightStretch={x:0,v:0,goal:0};
+function updateFlight(b,dt){
+  const v=ball.v,w=ball.w,jay=S.jay===true;
+  const speed=Math.hypot(v.x,v.y,v.z),fast=poseEase((speed-7)/10);
+  const stretch=spring(flightStretch,reduce?0:fast*0.25,74,dt);
+  ballM.updateMatrix();
+  if(speed>0.1&&stretch>0.0001){
+    const m=ballM.matrix.elements,k=stretch/(speed*speed);
+    for(let i=0;i<12;i+=4){
+      const f=k*(m[i]*v.x+m[i+1]*v.y+m[i+2]*v.z);
+      m[i]+=f*v.x;m[i+1]+=f*v.y;m[i+2]+=f*v.z;
+    }
+  }
+  if(jay!==jayTrail){
+    jayTrail=jay;
+    ballLight.material.color.set(jay?0xffd028:0xffb051);
+    ballLight.scale.setScalar(jay?0.34:0.24);
+    ballM.material.emissive.set(jay?0xffbe24:0xffcf8a);
+    ballM.material.emissiveIntensity=jay?0.78:0.35;
+    trailCol.set(0xffffff);
+    for(let i=0;i<TN;i++)trail.setColorAt(i,jay?jayColors[i]:trailCol);
+    trail.instanceColor.needsUpdate=true;
+  }
+  const tp=(w.x*v.z-w.z*v.x)/(Math.hypot(v.x,v.z)||1);
+  trail.material.color.set(jay?0xffffff:tp>60?0xff5a3c:tp<-60?0x4fb8ff:0xffffff);
+  trail.material.opacity=0.62+fast*0.13+(jay?0.10:0);
+  const length=50+6*fast;
+  trail.count=Math.min(Math.ceil(length),th.length);
+  // game samples every second tick. Shift the sample window by the same
+  // fractional tick as ballR and feather out any network correction.
+  const shift=typeof tickN==='undefined'?0:(1-(tickN&1)-clamp(acc/DT,0,1))*0.5;
+  const off=typeof ballOff==='undefined'?null:ballOff;
+  for(let i=0;i<trail.count;i++){
+    const f=1-i/length;
+    if(i===0)tv.copy(b);
+    else{
+      const t=clamp(i+shift,0,th.length-1),j=Math.floor(t),u=t-j;
+      const a=th[j],c=th[j+1]||a;
+      tv.set(a[0]+(c[0]-a[0])*u,a[1]+(c[1]-a[1])*u,a[2]+(c[2]-a[2])*u);
+      if(off)tv.addScaledVector(off,1-poseEase(i/12));
+    }
+    tmpM.makeRotationFromQuaternion(cam.quaternion).setPosition(tv).scale(tv.setScalar(f));
+    trail.setMatrixAt(i,tmpM);
+  }
+  trail.instanceMatrix.needsUpdate=true;
+}
+
+const cameraPulse={age:1,amount:0,x:0,v:0,goal:0};
+let framingZoom=cam.zoom;
 function render(dt){
+  dt=clamp(dt,0,0.05);
+  adaptResolution(dt);
+  const b=visualBall();
   cam.position.copy(camBase);
-  if(shake>0.002&&!reduce){cam.position.x+=(Math.random()-0.5)*shake;cam.position.y+=(Math.random()-0.5)*shake}
-  shake*=Math.exp(-7*dt);
+  // Keep the game/net shake hook but replace random jitter with one
+  // smooth pullback independent of the framing zoom.
+  shake=0;
+  cameraPulse.age=Math.min(1,cameraPulse.age+dt/0.26);
+  const pulse=reduce?0:spring(cameraPulse,cameraPulse.amount*Math.sin(Math.PI*cameraPulse.age)**2,56,dt);
   cam.lookAt(look);cam.updateMatrixWorld();
   // Reserve HUD space even on a deep retreat. Ease back in after the rally.
   const pad=clamp(100/innerHeight,0.13,0.23);
-  const far=tv.set(C.x,1.81,Math.min(C.z,-HL-0.73)).project(cam).y/cam.zoom;
-  const near=-tv.set(P.x,0.62,Math.max(P.z,HL+0.63)).project(cam).y/cam.zoom;
+  const far=tv.set(C.rx??C.x,1.81,Math.min(C.rz??C.z,-HL-0.73)).project(cam).y/cam.zoom;
+  const near=-tv.set(P.rx??P.x,0.62,Math.max(P.rz??P.z,HL+0.63)).project(cam).y/cam.zoom;
   const fit=Math.min(1.6,(1-2*pad)/far,0.98/near); // legs may leave the frame so the table stays large
-  const zoom=Math.min(fit,cam.zoom+(fit-cam.zoom)*(1-Math.exp(-4*dt)));
-  if(Math.abs(cam.zoom-zoom)>0.0001){cam.zoom=zoom;cam.updateProjectionMatrix()}
+  framingZoom=Math.min(fit,framingZoom+(fit-framingZoom)*(1-Math.exp(-4*dt)));
+  const zoom=framingZoom*(1-pulse);
+  if(Math.abs(cam.zoom-zoom)>0.000001){cam.zoom=zoom;cam.updateProjectionMatrix()}
   updAim();
-  ballM.position.set(ball.p.x,ball.p.y,ball.p.z);
+  ballM.position.set(b.x,b.y,b.z);
   const wl=Math.hypot(ball.w.x,ball.w.y,ball.w.z);if(wl>1){ax.set(ball.w.x/wl,ball.w.y/wl,ball.w.z/wl);ballM.rotateOnWorldAxis(ax,wl*dt*0.06)}
-  const onT=Math.abs(ball.p.x)<HW&&Math.abs(ball.p.z)<HL&&ball.p.y>=TY;
-  const sy=onT?TY+0.002:0.003,hg=Math.max(0,ball.p.y-sy),sc=1+hg*1.2;
-  shadow.position.set(ball.p.x,sy,ball.p.z);shadow.scale.set(sc,sc,sc);shadow.material.opacity=clamp(0.55-hg*0.35,0.08,0.55);
-  // trail tinted by spin: red = topspin, blue = backspin
-  const hv=Math.hypot(ball.v.x,ball.v.z)||1,tp=(ball.w.x*ball.v.z-ball.w.z*ball.v.x)/hv;
-  trailCol.set(tp>60?0xff5a3c:tp<-60?0x4fb8ff:0xffffff);
-  for(let i=0;i<TN;i++){const h=th[i];if(!h){trail.setMatrixAt(i,tmpM.makeTranslation(0,-5,0));continue}const f=1-i/TN;tmpM.makeScale(f,f,f).setPosition(h[0],h[1],h[2]);trail.setMatrixAt(i,tmpM);trail.setColorAt(i,tmpC.copy(trailCol).multiplyScalar(f*0.55))}
-  trail.instanceMatrix.needsUpdate=true;trail.instanceColor.needsUpdate=true;
+  const onT=Math.abs(b.x)<HW&&Math.abs(b.z)<HL&&b.y>=TY;
+  const sy=onT?TY+0.002:0.003,hg=Math.max(0,b.y-sy),sc=1+hg*1.2;
+  shadow.position.set(b.x,sy,b.z);shadow.scale.set(sc,sc,sc);shadow.material.opacity=clamp(0.55-hg*0.35,0.08,0.55);
+  updateFlight(b,dt);
+  ballLocator.position.copy(ballM.position).addScaledVector(tv.set(0,0,1).applyQuaternion(cam.quaternion),0.036);
   // players
   if(S.phase!=='point')visualPointWinner=-1;
   else if(S.score[0]>P.guy.score)visualPointWinner=0;
@@ -703,10 +1155,10 @@ function render(dt){
   if(marker.visible&&S.pHit){const rem=S.pHit.t-S.rt,ms=1+clamp(rem,0,1)*3.5;marker.scale.set(ms,ms,ms);marker.material.color.set(P.q?0xffffff:rem<=0.42&&rem>=0.06?0x5cf2a6:0xffe14d)}
   const playerGuy=P.guy,mp=marker.position,markerRadius=0.055*marker.scale.x;
   playerGuy.g.updateMatrixWorld(true);
-  let hidden=athleteCovers(playerGuy,ball.p.x,ball.p.y,ball.p.z);
+  let hidden=athleteCovers(playerGuy,b.x,b.y,b.z);
   for(let i=0;!hidden&&i<8;i++){
     const a=i*athleteTau/8,x=Math.cos(a),z=Math.sin(a);
-    hidden=athleteCovers(playerGuy,ball.p.x+0.023*x,ball.p.y+0.018*z,ball.p.z-0.014*z)
+    hidden=athleteCovers(playerGuy,b.x+0.023*x,b.y+0.018*z,b.z-0.014*z)
       ||(marker.visible&&athleteCovers(playerGuy,mp.x+markerRadius*x,mp.y,mp.z+markerRadius*z));
   }
   const coverage=hidden?0.45:1;
@@ -718,10 +1170,7 @@ function render(dt){
   reticle.visible=live;reticle.position.set(aim.x,TY+0.004,aim.z);const rs=1+Math.sin(time*6)*0.08;reticle.scale.set(rs,rs,rs);retM.color.set(MODECOL[mode]);
   const label=modeLabels[mode][1+sideIn()];
   if(label!==shownMode){$('md').textContent=label;shownMode=label}
-  // crowd
-  crowdJ=Math.max(0,crowdJ-dt*0.7);
-  for(let i=0;i<CN;i++){const c=cData[i];tmpM.makeTranslation(c.x,c.y+Math.abs(Math.sin(time*(2+c.s)+c.ph))*(0.04+crowdJ*0.5),c.z);crowd.setMatrixAt(i,tmpM)}
-  crowd.instanceMatrix.needsUpdate=true;
+  updateCrowd(dt);
   if(msgT>0){msgT-=dt;if(msgT<=0)$('msg').style.opacity=0}
   updateImpacts(dt);
   renderer.render(scene,cam);

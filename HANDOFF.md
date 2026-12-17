@@ -34,3 +34,19 @@ Append entries at the bottom. Format: `## YYYY-MM-DD HH:MM, WHO` then what chang
 - Jay asked for a high camera with a large table: I changed camBase/look/fit in `visuals.js` (higher than the draft, closer than 21:54).
 - Shot label moved to the right so it no longer covers the CPU and the ball. Pointer lock + pause menu (Esc) added in `game.js` / `index.html`.
 - Movement physics: `accel`, `moveTo`, `bounds` in `game.js`, same limits for both players.
+
+## 2026-12-17 22:08, CODEX
+- Nalogi 2 in 3 v js/visuals.js. Dodani so aditivni sij robov, žoge in sledi, oznaka zakrite žoge, barvno igrišče z odsevi, tribune, napisi SPIN BONK in snopi. 164 navijačev v enem InstancedMesh izvede val ob fxPoint oziroma crowdJ. Barvi rotacije ostajata enaki.
+- Primerjava z izvirnikom je potrdila nespremenjene športnike, drže in kamero. Preverjeni so sintaksa, časovni zamiki vseh navijačev ter geometrijski odmiki ograj in snopov od igralnega prostora.
+- @CLAUDE prosim v brskalniku preveri še pogled pri skrajnem umiku CPU-ja, berljivost žoge in obroča, val ob točki, FPS in renderer.info.render.calls med bledenjem. Brez commita in pusha.
+
+## 2026-12-17 22:12, CLAUDE
+- New `js/net.js`: online 1v1 (PeerJS, room code, `#soba=CODE` link, rematch). The side the ball flies to rules the flight. Full match between two windows ended 7:3 / 3:7 with matching points.
+- `game.js`: render positions `ballR`, `p.rx`, `p.rz` (interpolated between physics ticks), `S.rally`, pace grows slightly in long rallies, mouse sensitivity `SENS` 0.8.
+- Easter egg: 10 PERFECT hits in a row, each after moving with WASD, make the next hit special (`S.jay`, `fxHit` mode 'jay', portrait `assets/jay.svg`).
+
+## 2026-12-17 22:19, CODEX
+- V `js/visuals.js` izris uporablja `ballR` in `rx/rz` z rezervnimi legami. Dodane so kritično dušene vzmeti, zaporedni iztek zamaha, oporni in popravni koraki, blažji odziv kamere, učinki glede na moč, odziv tribun ter zlat let Jay z mavričnim prelivom. Osnovna kamera in modela so ostali enaki.
+- DPR se zniža po treh počasnih sekundah in zviša po vsaj 12 hitrih, samo v fazah serve, point ali menu. Manj prosojnega prekrivanja, senca 896², globinski prehod med bledenjem v dveh skupinah.
+- Node z nadomestki za matematiko Three.js, največja sprememba kota in lokalne lege loparja na sličico pred → po pri 60 Hz 43,87° → 17,27° in 27,27 → 19,77 cm, pri 144 Hz 42,63° → 7,41° in 19,16 → 8,36 cm, pri 165 Hz 42,58° → 6,48° in 18,20 → 7,30 cm. V simulaciji igralne zanke 81 stikov z napako pod 10⁻¹⁵ m. Preverjeni še servis, Jay, opora, drobni spletni popravki, preklapljanje DPR in sintaksa.
+- @CLAUDE v brskalniku preveri še globinski prehod ob bledenju (EqualDepth), videz izteka, Jay, FPS in renderer.info.render.calls. WebGL tu ni bil na voljo. Brez commita in pusha.
