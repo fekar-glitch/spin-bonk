@@ -7,8 +7,8 @@ const P=mkP(2.0+ZX,Math.PI,0x3fb8ff,0xffe14d),C=mkP(-2.0-ZX,0,0xff8a3d,0x8a7dff)
 const ball={p:{x:0,y:TY+0.4,z:0},v:{x:0,y:0,z:0},w:{x:0,y:0,z:0}};
 const S={phase:'menu',score:[0,0],server:0,first:0,last:-1,serving:false,own:false,recv:false,timer:0,stall:0,assist:true,diff:'med',serveMode:'drive',serveT:null,pHit:null,pHint:1,rt:0,drag:null,netHit:false,csx:0,rally:0,jay:false};
 // CPU: spd run speed, q shot quality, react/after reaction and contact delay, pace shot speed factor, place how often it aims away from the player, read how well it handles your spin
-const DIFFS={easy:{spd:3,q:0.42,react:0.28,after:0.24,pace:0.85,place:0,read:0},med:{spd:3.9,q:0.62,react:0.15,after:0.2,pace:1.1,place:0.45,read:0.35},hard:{spd:4.5,q:0.76,react:0.07,after:0.17,pace:1.25,place:0.7,read:0.6}};
-const RUN=4.1,REACH=1.05; // player auto-run speed and sideways reach
+const DIFFS={easy:{spd:3,q:0.47,react:0.28,after:0.24,pace:0.85,place:0,read:0},med:{spd:3.9,q:0.65,react:0.15,after:0.2,pace:1.1,place:0.45,read:0.41},hard:{spd:4.5,q:0.75,react:0.07,after:0.17,pace:1.25,place:0.7,read:0.6}};
+const RUN=4,REACH=1.05; // player auto-run speed and sideways reach
 const DIFF=()=>DIFFS[S.diff]||DIFFS.med;
 
 // Render positions between physics ticks, so movement is smooth at any screen refresh rate. visuals.js draws these.
@@ -65,7 +65,7 @@ function curMode(e){if((e&&e.shiftKey)||keys.ShiftLeft||keys.ShiftRight)return's
 cv.addEventListener('pointerdown',e=>{
   if(e.button!==0&&e.button!==2)return;e.preventDefault();audio();if(playing())lockMouse();
   let mode=curMode(e);if(e.button===2&&mode==='drive')mode='slice';
-  if(S.phase==='serve'&&S.server===0){startToss(0,mode);return}
+  if(S.phase==='serve'&&S.server===0){if(!locked())trackMouse(e);updAim();holdBall();startToss(0,mode);return}
   if(S.phase==='rally'&&S.last===1&&!P.hitDone&&!P.q){if(!locked())trackMouse(e);updAim();P.q={at:S.rt,mode,mx:mouse.x,my:mouse.y,x:aim.x,z:aim.z,dx:0,dy:0,held:true}}
 });
 
@@ -95,66 +95,156 @@ const fx=(n,...a)=>{const f=window[n];if(typeof f==='function')f(...a)};
 // ================= RULES / FLOW =================
 const serverFor=()=>{const[a,b]=S.score,t=a+b;return a>=6&&b>=6?(S.first+t)%2:(S.first+Math.floor(t/2))%2};
 function setupServe(){
-  S.server=serverFor();S.phase='serve';S.timer=1.1;S.last=-1;S.serving=false;S.stall=0;S.rally=0;S.jay=false;S.csx=rnd(-0.4,0.4);C.plan=null;marker.visible=false;th.length=0;holdBall();
-  if(S.server===0)msg('Tvoj servis','Nameri z miško in klikni. Desni klik = slice servis, Q/E = stranski spin');else msg(NET.on?'Servira prijatelj':'Servira CPU','',1.2);
+  S.server=serverFor();S.phase='serve';S.timer=1.1;S.last=-1;S.serving=false;S.stall=0;S.rally=0;S.jay=false;S.csx=rnd(-0.4,0.4);C.plan=null;C.mode='drive';marker.visible=false;th.length=0;holdBall();
+  P.q=null;S.pHit=null;S.preview=null;
+  if(S.server===0)servePrompt();else msg(NET.on?'Servira prijatelj':'Servira CPU','',1.2);
   updScore();
 }
 function holdBall(){const k=S.server,p=PL[k];ball.p={x:clamp(p.x+(k===0?0.3:-0.3),-0.65-WX,0.65+WX),y:TY+0.16,z:k===0?HL+0.14:-(HL+0.14)};ball.v={x:0,y:0,z:0};ball.w={x:0,y:0,z:0}}
-function startToss(k,mode){S.phase='toss';S.serveMode=mode;S.serveT=k===0?{x:aim.x,z:Math.min(aim.z,-0.5)}:{x:rnd(-0.55-WX,0.55+WX),z:rnd(0.45,1.15+ZX)};ball.v={x:0,y:2.8,z:0};msg('','',0.01);if(k===0&&NET.on)netSend({t:'toss',m:mode})}
+let serveLength=1;
+function servePrompt(){
+  msg('Tvoj servis · '+['kratek','po meri','dolg'][serveLength],
+    'Kolešček ali 1–3 za dolžino · desni klik za rez · Q/E za stranski spin');
+}
+function setLength(n){
+  if(S.phase!=='serve'||S.server!==0||paused)return;
+  serveLength=clamp(n,0,2);servePrompt();
+}
+cv.addEventListener('wheel',e=>{
+  if(S.phase==='serve'&&S.server===0&&!paused){e.preventDefault();setLength(serveLength-Math.sign(e.deltaY))}
+},{passive:false});
+addEventListener('keydown',e=>{if(/^Digit[123]$/.test(e.code))setLength(Number(e.code.slice(-1))-1)});
+const serveZ=()=>[-0.55,Math.min(aim.z,-0.5),-HL+0.24][serveLength];
+function serveSolution(k,pos){
+  const top=S.serveMode==='slice'?-170:S.serveMode==='smash'?135:90;
+  return solveServe(pos,S.serveT,top,k===0?sideIn()*165:rnd(-120,120),k===0?serveLength:1);
+}
+function startToss(k,mode){
+  S.phase='toss';S.serveMode=mode;
+  S.serveT=k===0?{x:aim.x,z:serveZ()}:{x:rnd(-0.55-WX,0.55+WX),z:rnd(0.45,1.15+ZX)};
+  ball.v={x:0,y:2.8,z:0};msg('','',0.01);
+  if(k===0){
+    if(NET.on)netSend({t:'toss',m:mode});
+    const c=cloneB(ball);
+    do{stepBall(c,DT)}while(c.v.y>=0||c.p.y>TY+0.3);
+    S.preview=serveSolution(k,c.p);
+  }
+}
 function strikeServe(){
-  const k=S.server,m=S.serveMode,top=m==='slice'?-160:m==='smash'?130:70,side=k===0?sideIn()*150:rnd(-120,120);
-  const sol=solveServe({...ball.p},S.serveT,top,side);
+  const k=S.server,m=S.serveMode,sol=S.preview||serveSolution(k,ball.p);
+  S.preview=null;
   ball.v={...sol.v};ball.w={...sol.w};
   S.phase='rally';S.serving=true;S.own=false;S.recv=false;S.last=k;S.netHit=false;S.rt=0;
   const p=PL[k];p.swingT=0.12;p.hand=1;p.hitDone=true;p.sq=1;SFX.paddle();fx('fxHit',k,'serve',1);if(NET.on)netHit(m,1,1,true);afterHit(k);
 }
-function predict(side,after){
+function predict(side,after,retreat=false){
   const c=cloneB(ball),ev=[];let bt=-1,bx=0,bz=0;
   for(let i=1;i<=720;i++){
     ev.length=0;stepBall(c,DT,ev);const t=i*DT;
     for(const e of ev){if(e.t==='table'&&e.side===side&&bt<0){bt=t;bx=e.x;bz=e.z}if(e.t==='floor'&&bt<0)return null}
-    if(bt>=0&&(t>=bt+after||(t>bt+0.05&&c.v.y<0&&c.p.y<TY+0.1)))return{x:bx,z:bz,hit:{x:c.p.x,y:c.p.y,z:c.p.z,t}};
+    // Intercept before the ball passes the retreating defender.
+    const depth=retreat?Math.min(HL+3.6,-C.z+DIFF().spd*Math.max(0,t-0.13)):0;
+    if(bt>=0&&((retreat?-c.p.z>=depth-0.32:t>=bt+after)||(t>bt+0.05&&c.v.y<0&&c.p.y<TY+0.1)))return{x:bx,z:bz,hit:{x:c.p.x,y:c.p.y,z:c.p.z,t}};
   }
   return null;
 }
+// Project the support position under braking. Each new preparation starts BH in the dead band.
+function prepareHand(p,h,left,fresh=false){
+  if(!fresh&&left<=0.09)return;
+  const speed=Math.hypot(p.vx,p.vz),t=Math.min(left,speed/BRAKE);
+  const x=p.x+p.vx*t*(1-0.5*BRAKE*t/(speed||1));
+  const d=(h.x-x)*(p===P?1:-1);
+  p.hand=d>0.18?1:d<0.05||fresh?-1:p.hand;
+  if(p===P)S.pHint=p.hand;
+}
+const offset=hand=>hand===1?0.42:-0.28;
+function inReach(p,b){
+  const d=(b.x-p.x)*(p===P?1:-1);
+  const front=(p.z-b.z)*(p===P?1:-1);
+  return front>=-0.65&&front<=1.35&&Math.abs(d)<=REACH&&d*p.hand>=-0.45&&b.y>=TY-0.12&&b.y<=TY+1.5;
+}
 function planCpu(){
-  const D=DIFF(),r=predict(1,D.after);if(!r){C.plan=null;return}const h=r.hit;
-  C.hand=Math.abs(h.x+0.42-C.x)<Math.abs(h.x-0.42-C.x)?1:-1;
-  C.plan=h;C.el=0;C.react=D.react*rnd(0.8,1.3);C.hitDone=false;
+  const D=DIFF(),pressure=!S.serving&&P.shot?.style==='smash'&&Math.hypot(ball.v.x,ball.v.z)>12;
+  const r=predict(1,D.after,pressure);if(!r){C.plan=null;return}const h=r.hit;
+  prepareHand(C,h,h.t,true);
+  C.plan=h;C.el=0;C.react=pressure?D.react*0.4:D.react*rnd(0.8,1.3);
+  // Once set deep, counter a repeated smash down the middle. Wide attacks still force a lob.
+  const counter=pressure&&C.z<-HL-2.4&&Math.abs(h.x-C.x)<0.65&&Math.random()<D.q;
+  C.mode=counter?'drive':pressure?'lob':h.y>TY+0.42&&Math.random()<0.65?'smash':'drive';C.hitDone=false;
 }
 function afterHit(k){
   S.rt=0;P.q=null;P.hitDone=k===1?false:true;
   if(k===0){if(NET.on)netFlight();else planCpu();marker.visible=false;S.pHit=null}
   else{
     const r=predict(0,0.17);
-    if(r){S.pHit=r.hit;S.pHint=Math.abs(r.hit.x-0.42-P.x)<=Math.abs(r.hit.x+0.42-P.x)?1:-1;marker.position.set(r.x,TY+0.003,r.z);marker.material.color.set(S.pHint===1?0xffe14d:0x4fd8ff);marker.visible=true}
+    if(r){S.pHit=r.hit;prepareHand(P,r.hit,r.hit.t,true);marker.position.set(r.x,TY+0.003,r.z);marker.material.color.set(S.pHint===1?0xffe14d:0x4fd8ff);marker.visible=true}
     else{S.pHit=null;marker.visible=false}
   }
 }
 const canHit=k=>S.phase==='rally'&&S.last===1-k&&S.recv&&!S.serving;
+// what kind of stroke this is, for the animation (agreed with Codex in .claude/ANALIZA.md)
+function shotKind(k,hand,m,hv){
+  const p=PL[k],b=ball,s=k===0?1:-1,d=(b.p.x-p.x)*s,back=Math.abs(p.z)-HL,away=p.vz*s;
+  let style='drive';
+  if(m==='smash')style='smash';
+  else if(m==='lob')style='lob';
+  else if(b.p.y<TY-0.12)style='low';
+  else if(Math.abs(d)>0.66||(p.z-b.p.z)*s>0.72)style='stretch';
+  else if(m==='slice')style=back>1.2?'chop':'drive';
+  else if(hv>11&&back<0.6&&away>-0.5)style='block';
+  else if(away>1||back>1.5)style='defend';
+  return {side:hand>0?'fh':'bh',style,t:S.rt};
+}
 function doHit(k,q,hand,mode,T,tag){
   const b=ball,hv=Math.hypot(b.v.x,b.v.z)||1,incTop=(b.w.x*b.v.z-b.w.z*b.v.x)/hv;
+  const p=PL[k],sign=k===0?1:-1,dx=T.x-b.p.x,dz=T.z-b.p.z;
+  const momentum=(dx*p.vx+dz*p.vz)/(Math.hypot(dx,dz)||1);
+  const lateral=Math.abs((b.p.x-p.x)*sign-offset(hand)),front=(p.z-b.p.z)*sign;
+  const strain=clamp(Math.max(lateral-0.28,front-0.74,-front-0.12,TY-b.p.y)*1.6,0,1);
   let hs,top,m=mode;S.jay=k===0&&jayReady();if(S.jay){m='smash';q=1}
-  if(m==='smash'&&!S.jay&&b.p.y<TY+0.3){m='drive';q*=0.8}
+  if(m==='smash'&&!S.jay&&b.p.y<TY+0.42){m='drive';q*=0.8}
   if(m==='smash'){hs=15+5*q;top=50}
-  else if(m==='slice'){hs=6.2+1.8*q;top=-(120+120*q)}
-  else{hs=8.5+3.5*q;top=120+130*q}
+  else if(m==='slice'){hs=6.2+1.8*q;top=-(120+140*q)}
+  else{hs=8.5+3.5*q;top=120+180*q}
   if(S.jay){hs=17;top=290} // heavy topspin keeps the fast ball on the table
-  if(k===0&&S.drag){top+=S.drag.t;}
+  if(k===0&&S.drag&&!S.jay){
+    const room=S.drag.t>0?420-top:420+top;
+    top+=room*Math.tanh(S.drag.t/room);
+  }
   // long rallies slowly speed up, and a fast incoming ball gives some of its pace back
   if(!S.jay)hs=hs*(1+Math.min(S.rally,14)*0.01)+clamp(hv-7,0,6)*0.08*q;
   S.rally++;
   if(k===1)hs*=DIFF().pace;
-  const side=(k===0?sideIn()*230+(S.drag?S.drag.s:0):rnd(-1,1)*DIFF().q*170)+hand*(k===0?25:-25);
-  // player: a PERFECT hit (q>0.88) goes exactly where aimed, weaker timing spreads gradually
-  const miss=k===0?clamp((0.88-q)/0.88,0,1):1-q,err=k===0?Math.pow(miss,1.3)*0.3:Math.pow(miss,1.5)*0.62,tg={x:T.x+gauss()*err,z:T.z+gauss()*err*0.8};
+  if(hand<0&&!S.jay)hs*=0.96;
+  if(!S.jay){
+    hs=hs*(1-0.28*strain)+0.35*momentum;
+    top=clamp(top*(1-0.18*strain)-0.07*incTop,-420,420);
+  }
+  const side=k===0?320*Math.tanh((sideIn()*230+(S.drag?.s||0)+hand*25)/320):rnd(-1,1)*DIFF().q*170-hand*25;
+  // Timing and balance contribute independently to placement error.
+  const miss=k===0?clamp((0.88-q)/0.88,0,1):1-q,err=k===0?Math.pow(miss,1.3)*0.24+0.045*strain:Math.pow(miss,1.5)*0.62,tg={x:T.x+gauss()*err,z:T.z+gauss()*err*0.8};
   if(k===1&&q<0.22&&Math.random()<0.5)tg.z*=1.4;
+  // Compensate before solving, so a partially read spin still clears the net.
+  if(k===0&&!S.jay){
+    tg.z-=incTop*0.00055*miss*(m==='slice'?0.35:1);
+    tg.x+=b.w.y*0.0003*miss;
+    tg.x=clamp(tg.x,-HW+0.05,HW-0.05);
+    tg.z=clamp(tg.z,-HL+0.05,-0.15);
+  }
+  if(m==='lob'){
+    tg.x=clamp(tg.x,-0.6,0.6);tg.z=clamp(tg.z,0.95,1.55);
+    hs=Math.hypot(tg.x-b.p.x,tg.z-b.p.z)*(1.13+0.05*strain);
+    top=95;
+  }
   const sol=solveShot({x:b.p.x,y:b.p.y,z:b.p.z},tg,hs,top,side);
   b.v={...sol.v};b.w={...sol.w};
   // incoming spin kicks off the racket: topspin flies up/long, backspin drops into the net
-  b.v.y+=0.0032*incTop*(m==='slice'?0.35:1)*(k===0?miss:(1-0.7*q)*(1-DIFF().read));
+  if(k===1&&m!=='lob')b.v.y+=0.0032*incTop*(m==='slice'?0.35:1)*(1-0.7*q)*(1-DIFF().read);
   // spin of this shot for the animation: spinT +1 heavy topspin .. -1 heavy backspin, spinS side spin -1..1
-  PL[k].spinT=clamp(top/260,-1,1);PL[k].spinS=clamp(side/260,-1,1);
+  const speed=Math.hypot(b.v.x,b.v.z)||1;
+  p.spinT=clamp((b.w.x*b.v.z-b.w.z*b.v.x)/speed/260,-1,1);
+  p.spinS=clamp(b.w.y/260,-1,1);
+  PL[k].shot=shotKind(k,hand,m,hv);
   S.last=k;S.recv=false;S.serving=false;S.stall=0;S.netHit=false;
   PL[k].sq=1;
   const kmh=Math.round(Math.hypot(b.v.x,b.v.y,b.v.z)*3.6);
@@ -178,13 +268,18 @@ function jayShow(){$('pop').classList.remove('go');crowdJ=1;
   [523,659,784,1047,1319].forEach((f,i)=>setTimeout(()=>snd(f,0.22,'square',0.07),i*80))}
 function cpuHit(){
   if(!canHit(1))return;
-  const b=ball.p,dxh=b.x-(C.x-C.hand*0.42),dz=b.z-C.z,D=DIFF();
-  if(Math.abs(b.x-C.x)>1.1||dz<-0.6||dz>1.2||b.y<TY-0.12||b.y>TY+1.5){SFX.whiff();return}
+  const b=ball.p,dxh=b.x-(C.x-offset(C.hand)),dz=b.z-C.z,D=DIFF();
+  if(!inReach(C,b)||dz<-0.6||dz>1.2){SFX.whiff();return}
   const q=clamp(D.q+rnd(-0.25,0.3)-Math.max(0,Math.abs(dxh)-0.2)*0.9,0.06,0.97);
   const hv=Math.hypot(ball.v.x,ball.v.z)||1,inc=(ball.w.x*ball.v.z-ball.w.z*ball.v.x)/hv;
-  let mode='drive';
-  if(b.y>TY+0.42&&Math.random()<0.65)mode='smash';
-  else if((inc<-60&&Math.random()<0.6)||Math.random()<0.2)mode='slice';
+  // A rushed return against a fast drive can sit up for the first smash.
+  if(C.mode==='drive'&&S.rally>0&&hv>6&&q<0.5&&Math.random()<0.28)C.mode='lob';
+  if(C.mode==='lob'){
+    doHit(1,q,C.hand,'lob',{x:rnd(-0.4,0.4),z:rnd(1.05,1.52)},'');
+    return;
+  }
+  let mode=C.mode;
+  if(mode==='drive'&&((inc<-60&&Math.random()<0.6)||Math.random()<0.2))mode='slice';
   // smart placement: the corner farther from the player
   const away=Math.random()<D.place,tx=away?(P.x>0?-1:1)*rnd(0.4,0.66+WX):rnd(-0.62-WX,0.62+WX);
   doHit(1,q,C.hand,mode,{x:tx,z:away?rnd(0.7,1.22+ZX):rnd(0.35,1.2+ZX)},'');
@@ -215,10 +310,10 @@ function nextPoint(){
   if((a>=7||b>=7)&&Math.abs(a-b)>=2){S.phase='over';if(locked())document.exitPointerLock();const win=a>b;$('ot').textContent=win?'Zmaga!':'Poraz';$('op').textContent='Končni rezultat '+a+' : '+b+'. '+(win?(NET.on?'Prijatelj je ponižan.':'CPU je ponižan.'):'Revanša?');if(NET.on)setPause(false);$('over').classList.remove('hide');msg('','',0.01);updScore();return}
   setupServe();
 }
-function resetMatch(){streak=0;wasd=false;S.score=[0,0];S.first=NET.on?NET.first:0;P.x=0;P.z=2+ZX;C.x=0;C.z=-2-ZX;$('menu').classList.add('hide');$('over').classList.add('hide');setupServe()}
+function resetMatch(){streak=0;wasd=false;S.score=[0,0];S.first=NET.on?NET.first:0;P.manual=P.release=0;for(const p of PL)p.vx=p.vz=0;P.x=0;P.z=2+ZX;C.x=0;C.z=-2-ZX;$('menu').classList.add('hide');$('over').classList.add('hide');setupServe()}
 
 // Player physics, same rules for both: limited acceleration, harder braking than speeding up, no instant turns.
-const ACC=17,BRAKE=26;
+const ACC=17,BRAKE=20;
 function accel(p,wx,wz,dt){
   const dx=wx-p.vx,dz=wz-p.vz,L=Math.hypot(dx,dz);
   if(L>1e-6){const a=(wx*p.vx+wz*p.vz<p.vx*p.vx+p.vz*p.vz?BRAKE:ACC)*dt,k=Math.min(1,a/L);p.vx+=dx*k;p.vz+=dz*k}
@@ -226,7 +321,7 @@ function accel(p,wx,wz,dt){
 }
 // run to a spot and brake in time to stop on it
 function moveTo(p,tx,tz,sp,dt){
-  const dx=tx-p.x,dz=tz-p.z,L=Math.hypot(dx,dz),v=Math.min(sp,Math.sqrt(2*BRAKE*0.7*L),L*14),k=L>0.004?v/L:0;
+  const dx=tx-p.x,dz=tz-p.z,L=Math.hypot(dx,dz),v=Math.min(sp,1+2.6*L,Math.sqrt(2*BRAKE*0.85*L),L*18),k=L>0.004?v/L:0;
   accel(p,dx*k,dz*k,dt);
 }
 function bounds(p,x0,z0,z1){
@@ -235,38 +330,51 @@ function bounds(p,x0,z0,z1){
 }
 function movePlayer(dt){
   const ix=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0),iz=(keys.KeyS||keys.ArrowDown?1:0)-(keys.KeyW||keys.ArrowUp?1:0);
-  if(ix||iz)wasd=true;
+  if(ix||iz){
+    wasd=true;
+    P.manual=(P.manual||0)+dt;
+    P.release=0.13;
+  }else{
+    P.manual=0;
+    P.release=Math.max(0,(P.release||0)-dt);
+  }
   const srv=(S.phase==='serve'||S.phase==='toss')&&S.server===0;
-  if(!ix&&!iz&&S.assist&&S.phase==='rally'){
+  if(!ix&&!iz&&!P.release&&S.assist&&S.phase==='rally'){
     // after the shot drift back to the middle, like a real player
-    if(S.last===1&&S.pHit)moveTo(P,S.pHit.x-S.pHint*0.42,clamp(S.pHit.z+0.42,1.45+ZX,3.6+ZX),RUN,dt);
+    if(S.last===1&&S.pHit)moveTo(P,S.pHit.x-offset(S.pHint),clamp(S.pHit.z+0.42,1.45+ZX,3.6+ZX),RUN,dt);
     else if(S.last===0)moveTo(P,P.x*0.35,2.05+ZX,RUN*0.6,dt);
     else accel(P,0,0,dt);
-  }else{const L=Math.hypot(ix,iz)||1;accel(P,ix/L*RUN*1.08,iz/L*RUN*1.08,dt)}
+  }else{
+    const speed=2.4+(RUN-2.4)*clamp((P.manual-0.18)/0.2,0,1);
+    const scale=speed/(Math.hypot(ix,iz)||1);
+    accel(P,ix*scale,iz*scale,dt);
+  }
   bounds(P,2.4+WX,ZX+(srv?1.6:1.45),ZX+(srv?1.85:3.6));
 }
 function moveCpu(dt){
   if(NET.on){netMove(dt);return}
   const D=DIFF();let tx=0,tz=-2.1-ZX;
+  if(S.phase==='rally'&&S.last===1&&C.mode==='lob')tz=-HL-2.95;
   if((S.phase==='serve'||S.phase==='toss')&&S.server===1){tx=S.csx;tz=-1.7-ZX}
   else if(C.plan){
     C.el+=dt;
-    if(C.el>C.react){tx=C.plan.x+C.hand*0.42;tz=clamp(C.plan.z-0.3,-3.6-ZX,-1.5-ZX)}else{tx=C.x;tz=C.z}
+    prepareHand(C,C.plan,C.plan.t-C.el);
+    if(C.el>C.react){tx=C.plan.x+offset(C.hand);tz=C.mode==='lob'?-HL-3.6:clamp(C.plan.z-0.3,-HL-3.6,-1.5-ZX)}else{tx=C.x;tz=C.z}
     if(C.swingT<0&&!C.hitDone&&C.el>=C.plan.t-0.13){C.swingT=0}
     if(!C.hitDone&&C.el>=C.plan.t-1e-6){C.hitDone=true;C.plan=null;cpuHit()}
   }
-  moveTo(C,tx,tz,D.spd,dt);bounds(C,2.4+WX,-3.6-ZX,-1.45-ZX);
+  moveTo(C,tx,tz,D.spd,dt);bounds(C,2.4+WX,-HL-3.6,-1.45-ZX);
   if(C.swingT>=0){C.swingT+=dt;if(C.swingT>SW)C.swingT=-1}
 }
 let tickN=0;
 function playerHit(){
-  const b=ball.p,hand=b.x>=P.x?1:-1,lead=S.pHit.t-P.q.at;
+  const b=ball.p,hand=P.hand,lead=S.pHit.t-P.q.at;
   P.hitDone=true;marker.visible=false;P.swingT=0.12;P.hand=hand;
-  if(Math.abs(b.x-P.x)>REACH||b.y<TY-0.12||b.y>TY+1.5){streak=0;SFX.whiff();pop('MISS','Prepozno ali predaleč','#ff8a65');return}
+  if(!inReach(P,b)){streak=0;SFX.whiff();pop('MISS','Prepozno ali predaleč','#ff8a65');return}
   const qt=lead>=0.06&&lead<=0.42?1:lead>0.42?clamp(1-(lead-0.42)/0.5,0.35,1):clamp(0.75+lead*4,0.3,1);
-  const qx=clamp(1-Math.max(0,Math.abs(b.x-(P.x+hand*0.42))-0.25)/0.8,0.4,1);
+  const qx=clamp(1-Math.max(0,Math.abs(b.x-(P.x+offset(hand)))-0.25)/0.8,0.4,1);
   const q=clamp(qt*qx,0.05,1),tag=lead<0.06?'LATE':lead>0.42?'EARLY':'OK';
-  S.drag={t:-dragAmt(P.q.dy,120)*170,s:-dragAmt(P.q.dx,120)*260}; // wider spin range
+  S.drag={t:-dragAmt(P.q.dy,155)*300,s:-dragAmt(P.q.dx,155)*260};
   const special=streak>=JAYN;
   doHit(0,q,hand,P.q.mode,{x:P.q.x,z:P.q.z},tag);S.drag=null;if(!special)jayCount(q>0.88);
 }
@@ -281,6 +389,7 @@ function tick(){
     else if(e.t==='net'){SFX.net();S.netHit=true}
     else if(e.t==='cord')SFX.cord();
   }
+  if(S.phase==='rally'&&S.last===1&&S.pHit&&!P.hitDone)prepareHand(P,S.pHit,S.pHit.t-S.rt);
   movePlayer(DT);moveCpu(DT);
   S.rt+=DT;
   if(S.phase==='rally'&&S.last===1&&S.pHit&&!P.hitDone){

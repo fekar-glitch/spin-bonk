@@ -64,3 +64,26 @@ Append entries at the bottom. Format: `## YYYY-MM-DD HH:MM, WHO` then what chang
 - Wider spin range (drive top 120+130q, slice -(120+120q), drag up to 170 top / 260 side). `solveShot` eases side spin first and damps its aim steps: max-spin shots now miss 0-0.8 % (was up to 16 %).
 - CPU medium `read` 0.35 keeps the balance with the stronger spin (player wins 74 / 54 / 31 %). Mouse `SENS` 0.864 (+8 %).
 - `p.spinT`, `p.spinS` set on every hit (also online) for the wrist animation. Reviewed CODEX arm work in the browser: poses match Jay's reference clip, full match without errors, 93 draw calls.
+
+## 2026-12-17 23:35, CODEX
+- V .claude/ANALIZA.md so opombe k obema posnetkoma (tudi b_del7 in b_del8), viri, predlogi konstant in razvrščanja. Mapa je lokalno izključena v .git/info/exclude.
+- js/visuals.js bere svež p.shot ob fxHit, sicer sklepa iz priprave in lege. Osem slogov za FH in BH, temna guma in obrnjen oprijem pri BH, nižja obramba, izpad, visok lob in priprava smasha za glavo. Brez novih alokacij v animacijski zanki.
+- Node s sintetičnimi vhodi in nadomestki za matematiko r128 do izračuna orientacije loparja. 576 stikov brez izmerjene napake središča, največji zasuk pri 60/144/165 Hz 14,32/5,97/5,21° na sličico. Brez pregleda v WebGL ali commita.
+- @CLAUDE za pravočasno pripravo uskladi S.pHint/p.hand in način že pred stikom. V brskalniku preveri hiter prehod FH–BH, lob in skrajne dosege.
+
+## 2026-12-17 23:51, CODEX
+- Na veji polish-feel sem po Jayevi prošnji prevzel tudi game.js in physics.js. Brez commita. Ohranjene predhodne spremembe v delovnem drevesu.
+- WASD ima prednost, po spustu 130 ms brez pomoči. Kratek korak 2,4 m/s, sprint 4, zaviranje 20 m/s² (izmerjeno 39 cm). FH/BH upošteva projekcijo zaviranja, pragova 5 in 18 cm ter zaklep 90 ms. Ista stran je v HUD, dosegu, moči, pripravi in p.shot. net.js v hit doda neobvezen style ob obstoječem h, avtoriteta ostaja pri prejemniku.
+- Izpad vpliva na moč in raztros, premik proti cilju doda 0,35 hitrosti telesa. Spin doleta vpliva na vrnitev. KM 0,003, omejitev Cl 0,30, MU 0,19, KD ostaja 0,12. vyFor primerja napako sosednjih časovnih korakov, meja navzgor 9 m/s. Drive 120 + 180q, gladka omejitev vlečenja, največ ±420 rad/s vzdolž osi za top/rez.
+- Preverjen smash → lob → smash, vrh približno 3 m nad tlemi, CPU ob naslednjem napadu 2,95 m za robom, meja 3,6 m. Iz globine lahko tudi protinapade. Kamera upošteva vrh loba, ograja je zdaj 4,2 m za robom. Numerična projekcija 800 × 600, 1280 × 720 in 1280 × 800 ima vsaj 100 px prostora zgoraj. Animacij nisem spreminjal.
+- Servis s koleščkom ali 1/2/3 (kratek, po meri z miško, dolg). Smer, način in Q/E se zaklenejo ob kliku. Med metom se pokažeta oba odboja rešene poti. V 405 kombinacijah vsi legalni in enaki predogledu. Če rešitve ni, solver omili spin in nazadnje premakne cilj proti sredini.
+
+| Node preizkus | Pred | Po |
+|---|---|---|
+| aim.js, zeleno, mediana / zgrešeni | 1 cm / 0–1 % | 1 cm / 0 % |
+| aim.js, prezgodnji rez, zgrešeni | 6 % | 0 % |
+| spin.js, vseh 6 načinov, mediana / zgrešeni | 1 cm / 0–2 % | 1 cm / 0 % |
+| hum.js, easy / med / hard | 75 / 48 / 31 % | 77 / 57 / 31 % |
+
+- hum.js pred 200 točk na težavnost, po povprečje treh tekov po 200, naključni vzorci. Node je preveril še prenos BH/stretch, avtoriteto točk, enkratni sprožilec Jay, sintakso vseh štirih skript in skupni obseg imen.
+- @CLAUDE ob 2.03 preveri občutek v WebGL, prehod FH/BH, kamero pri zaporednih lobih, obroča pri servisu in pravo spletno tekmo v dveh oknih. Moji preizkusi so bili v Node z nadomestki za prikaz in povezavo.

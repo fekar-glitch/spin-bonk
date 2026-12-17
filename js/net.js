@@ -11,14 +11,14 @@ const nmode=m=>m==='slice'||m==='smash'?m:'drive';
 function netSend(o){const c=NET.conn;if(c&&c.open)try{c.send(o)}catch(e){}}
 function netHit(mode,q,hand,serve){
   const{p,v,w}=ball;
-  netSend({t:'hit',b:[-p.x,p.y,-p.z,-v.x,v.y,-v.z,-w.x,w.y,-w.z],m:mode,q,h:hand,s:serve?1:0,j:S.jay?1:0});
+  netSend({t:'hit',b:[-p.x,p.y,-p.z,-v.x,v.y,-v.z,-w.x,w.y,-w.z],m:mode,q,h:hand,style:serve?undefined:P.shot?.style,s:serve?1:0,j:S.jay?1:0});
 }
 // my shot is in the air: guess where the friend hits it (for the animation) and how much to slow the ball down
 function netFlight(){
   const r=predict(1,0.17);NET.rate=1;NET.acc=0;C.plan=null;if(!r)return;
   const T=r.hit.t,lag=clamp(NET.rtt,0,0.35);
   NET.rate=clamp(T/(T+lag),0.55,1);
-  C.hand=r.hit.x<=C.x?1:-1;C.plan={...r.hit,t:T+lag};C.el=0;C.hitDone=false;
+  prepareHand(C,r.hit,T+lag,true);C.plan={...r.hit,t:T+lag};C.el=0;C.hitDone=false;
 }
 // ball steps for this tick (0 or 1)
 function netSteps(){if(!NET.on||S.phase!=='rally'||S.last!==0)return 1;NET.acc+=NET.rate;if(NET.acc>=1){NET.acc-=1;return 1}return 0}
@@ -29,7 +29,7 @@ function netMove(dt){
   C.x+=(o.x+o.vx*a-C.x)*k;C.z+=(o.z+o.vz*a-C.z)*k;
   const go=o.at<0.4?1:0;C.vx+=(o.vx*go-C.vx)*j;C.vz+=(o.vz*go-C.vz)*j;
   bounds(C,2.4+WX,-3.6-ZX,-1.45-ZX);
-  if(C.plan){C.el+=dt;if(C.el>C.plan.t+0.25){C.plan=null;C.hitDone=true}}
+  if(C.plan){C.el+=dt;prepareHand(C,C.plan,C.plan.t-C.el);if(C.el>C.plan.t+0.25){C.plan=null;C.hitDone=true}}
   if(C.swingT>=0){C.swingT+=dt;if(C.swingT>SW)C.swingT=-1}
   netPosT+=dt;if(netPosT>=0.045){netPosT=0;netSend({t:'pos',x:P.x,z:P.z,vx:P.vx,vz:P.vz})}
 }
@@ -55,6 +55,9 @@ const netMsgs={
     Object.assign(prevB,ball.p);
     S.phase='rally';S.last=1;S.serving=serve;S.jay=!serve&&!!m.j;if(!serve)S.rally++;S.own=false;S.recv=false;S.netHit=false;S.stall=0;
     C.plan=null;C.hitDone=true;C.hand=m.h===-1?-1:1;{const w=ball.w,v=ball.v,hv=Math.hypot(v.x,v.z)||1;C.spinT=clamp((w.x*v.z-w.z*v.x)/hv/260,-1,1);C.spinS=clamp(w.y/260,-1,1)}C.swingT=0.12;C.sq=1;
+    C.mode=mode;
+    C.shot=!serve&&['drive','chop','block','stretch','low','defend','smash','lob'].includes(m.style)
+      ?{side:C.hand===1?'fh':'bh',style:m.style,t:S.rt}:null;
     if(mode==='smash'&&!serve){SFX.smash();shake=0.08+0.08*q}else SFX.paddle(Math.hypot(ball.v.x,ball.v.z));
     if(S.jay)jayShow();
     fx('fxHit',1,serve?'serve':S.jay?'jay':mode,q);afterHit(1);

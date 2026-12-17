@@ -8,14 +8,18 @@ const gauss=()=>(Math.random()+Math.random()+Math.random()-1.5)*1.15;
 // ================= PHYSICS (pure + deterministic, reusable for online play) =================
 const TY=0.76,HL=1.78,HW=0.87,NH=0.1525,R=0.02;
 const ZX=HL-1.37,WX=HW-0.7625; // extra half length/width over a real table (Jay: bigger table, longer rallies)
-const G=9.81,KD=0.12,KM=0.0042,E_T=0.88,MU=0.22,E_F=0.5,DT=1/240,SW=0.34;
+const G=9.81,KD=0.12,KM=0.0030,E_T=0.88,MU=0.19,E_F=0.5,DT=1/240,SW=0.34;
 
 function stepBall(b,dt,ev){
   const p=b.p,v=b.v,w=b.w,s=Math.hypot(v.x,v.y,v.z);
   // gravity + quadratic drag + Magnus (w x v)
-  v.x+=(-KD*s*v.x+KM*(w.y*v.z-w.z*v.y))*dt;
-  v.y+=(-G-KD*s*v.y+KM*(w.z*v.x-w.x*v.z))*dt;
-  v.z+=(-KD*s*v.z+KM*(w.x*v.y-w.y*v.x))*dt;
+  const cx=w.y*v.z-w.z*v.y,cy=w.z*v.x-w.x*v.z,cz=w.x*v.y-w.y*v.x;
+  // Limit lift to Cl=0.30. sigma = R |w cross v| / speed^2.
+  const cross2=cx*cx+cy*cy+cz*cz,limit=0.279*0.30*s*s;
+  const km=KM*KM*cross2>limit*limit?limit/Math.sqrt(cross2):KM;
+  v.x+=(-KD*s*v.x+km*cx)*dt;
+  v.y+=(-G-KD*s*v.y+km*cy)*dt;
+  v.z+=(-KD*s*v.z+km*cz)*dt;
   const py=p.y,pz=p.z;
   p.x+=v.x*dt;p.y+=v.y*dt;p.z+=v.z*dt;
   const d=1-0.12*dt;w.x*=d;w.y*=d;w.z*=d;
@@ -61,16 +65,22 @@ function trav(r,idx,S,d){
 }
 const mkB=(S,d,hs,vy,w)=>({p:{x:S.x,y:S.y,z:S.z},v:{x:d.x*hs,y:vy,z:d.z*hs},w:{x:w.x,y:w.y,z:w.z}});
 function vyFor(S,d,hs,w,want,idx){
-  let lo=-6,hi=5;
-  for(let k=0;k<20;k++){const vy=(lo+hi)/2;if(trav(simUntil(mkB(S,d,hs,vy,w),2.5,idx+1),idx,S,d)<want)lo=vy;else hi=vy}
-  return(lo+hi)/2;
+  let lo=-9,hi=9,best=0,error=Infinity;
+  for(let k=0;k<20;k++){
+    const vy=(lo+hi)/2,r=simUntil(mkB(S,d,hs,vy,w),2.5,idx+1);
+    const delta=trav(r,idx,S,d)-want;
+    if(delta<0)lo=vy;else hi=vy;
+    // At 240 Hz adjacent bounce positions can differ by several centimetres.
+    if(!idx&&r.b[0]&&!r.net&&Math.abs(delta)<error){best=vy;error=Math.abs(delta)}
+  }
+  return error<0.06?best:(lo+hi)/2;
 }
 function dirW(dx,dz,top,side){const L=Math.hypot(dx,dz)||1,d={x:dx/L,z:dz/L};return{d,w:{x:top*d.z,y:side,z:-top*d.x}}}
 // find launch velocity so the ball (with its spin) lands on T. If the wanted pace cannot clear the net
 // and still land there, slow down (and ease the spin) until it does; otherwise keep the closest attempt.
 function solveShot(S,T,hs,top,side){
   let best=null,bestE=1e9;
-  for(let tr=0;tr<10;tr++){
+  for(let tr=0;tr<15;tr++){
     let ax=T.x;
     for(let it=0;it<6;it++){
       const{d,w}=dirW(ax-S.x,T.z-S.z,top,side);
@@ -83,15 +93,15 @@ function solveShot(S,T,hs,top,side){
     }
     if(bestE<0.05)break;
     // strong side spin curves too far first: ease it before slowing down much
-    side*=0.8;if(tr>0)hs=Math.max(2.6,hs*0.9);if(tr>2)top*=0.85;
+    side*=0.8;if(tr>0)hs=Math.max(1.8,hs*0.88);if(tr>2)top*=0.85;
   }
   return best;
 }
 // serve: first bounce on own half, second on target. Tries several first-bounce spots (and easier spin)
 // and keeps the legal serve that lands closest to the target.
-function solveServe(S,T,top,side){
+function solveServe(S,T,top,side,length=1){
   const sg=S.z>0?1:-1;let best=null,bestE=1e9;
-  for(const[f,sp]of[[0.75,1],[0.6,1],[0.45,1],[0.85,1],[0.6,0.6],[0.45,0.6],[0.6,0.25],[0.45,0.25]]){
+  for(const[f,sp]of[[[0.45,0.75,0.85][length],1],[0.6,1],[0.45,1],[0.85,1],[0.75,1],[0.6,0.6],[0.45,0.6],[0.6,0.25],[0.45,0.25]]){
     let ax=T.x;
     for(let it=0;it<4;it++){
       const{d,w}=dirW(ax-S.x,T.z-S.z,top*sp,side*sp);
@@ -103,11 +113,14 @@ function solveServe(S,T,top,side){
       }
       const q=r.b[1],legal=!r.net&&q&&(r.b[0].z>0)===(sg>0)&&(q.z>0)!==(sg>0)&&Math.abs(q.x)<HW&&Math.abs(q.z)<HL;
       const e=q?Math.hypot(q.x-T.x,q.z-T.z)+(legal?0:5):10;
-      if(e<bestE){bestE=e;best={v:{x:d.x*hs,y:vy,z:d.z*hs},w}}
+      if(e<bestE){bestE=e;best={v:{x:d.x*hs,y:vy,z:d.z*hs},w,bounces:r.b}}
       if(e<0.02||!q)break;
       ax-=q.x-T.x;
     }
     if(bestE<0.06)break;
+  }
+  if(bestE>=5&&(top||side)){
+    return solveServe(S,{x:T.x*0.9,z:T.z*0.93},0,0,length);
   }
   return best;
 }
