@@ -72,17 +72,18 @@ function solveShot(S,T,hs,top,side){
   let best=null,bestE=1e9;
   for(let tr=0;tr<10;tr++){
     let ax=T.x;
-    for(let it=0;it<4;it++){
+    for(let it=0;it<6;it++){
       const{d,w}=dirW(ax-S.x,T.z-S.z,top,side);
       const vy=vyFor(S,d,hs,w,(T.x-S.x)*d.x+(T.z-S.z)*d.z,0);
       const r=simUntil(mkB(S,d,hs,vy,w),2.5,1),q=r.b[0];
       const e=q?Math.hypot(q.x-T.x,q.z-T.z)+(r.net?5:0):10;
       if(e<bestE){bestE=e;best={v:{x:d.x*hs,y:vy,z:d.z*hs},w}}
       if(e<0.015||!q||r.net)break;
-      ax-=q.x-T.x;
+      ax-=(q.x-T.x)*(it>2?0.7:1); // damped: strong side spin makes the curve sensitive to the aim
     }
     if(bestE<0.05)break;
-    hs=Math.max(2.6,hs*0.86);if(tr>2){top*=0.85;side*=0.85}
+    // strong side spin curves too far first: ease it before slowing down much
+    side*=0.8;if(tr>0)hs=Math.max(2.6,hs*0.9);if(tr>2)top*=0.85;
   }
   return best;
 }

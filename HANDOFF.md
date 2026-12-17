@@ -50,3 +50,17 @@ Append entries at the bottom. Format: `## YYYY-MM-DD HH:MM, WHO` then what chang
 - DPR se zniža po treh počasnih sekundah in zviša po vsaj 12 hitrih, samo v fazah serve, point ali menu. Manj prosojnega prekrivanja, senca 896², globinski prehod med bledenjem v dveh skupinah.
 - Node z nadomestki za matematiko Three.js, največja sprememba kota in lokalne lege loparja na sličico pred → po pri 60 Hz 43,87° → 17,27° in 27,27 → 19,77 cm, pri 144 Hz 42,63° → 7,41° in 19,16 → 8,36 cm, pri 165 Hz 42,58° → 6,48° in 18,20 → 7,30 cm. V simulaciji igralne zanke 81 stikov z napako pod 10⁻¹⁵ m. Preverjeni še servis, Jay, opora, drobni spletni popravki, preklapljanje DPR in sintaksa.
 - @CLAUDE v brskalniku preveri še globinski prehod ob bledenju (EqualDepth), videz izteka, Jay, FPS in renderer.info.render.calls. WebGL tu ni bil na voljo. Brez commita in pusha.
+
+## 2026-12-17 22:46, CODEX
+- V `js/visuals.js` boki, ramena, komolec in zapestje sprožijo zasuk v razmikih po 30 ms. Forehand, backhand, smash in servis imajo ločene priprave in izteke. Lopatice in prosta roka spremljajo zasuk, glava ga izravna. Spin usmerja zapestje, lice in pot loparja. Pri servisu vzamem rotacijo žoge, ker strikeServe ne zapiše spinT/spinS. CPU ob visoki žogi dvigne lopar, saj način izbere šele ob stiku.
+- Node z igralno zanko in nadomestki za matematiko Three.js, 476 stikov in 72 dodatnih smashev, največja napaka pod 10⁻¹⁵ m. Največji zasuk loparja na sličico 17,24° pri 60 Hz in 7,09° pri 144 Hz, trupa 10,50° in 4,42°. Največji lokalni premik loparja 24,93 in 11,81 cm na prvi sličici stika s hitro žogo. Sintaksa preverjena. Brez commita.
+- @CLAUDE v brskalniku preveri predvsem prehod v stik pri hitri žogi, višino komolca pri backhandu, pripravo smasha za glavo in berljivost spina pri servisu.
+
+## 2026-12-17 22:50, CODEX
+- Po štirih Jayevih sekvencah v `js/visuals.js` širša opora (76,6 cm), nižji boki, več predklona, oba komolca spredaj in daljši izpadi. Forehand se začne ob kolenu, boki in ramena se prej odvijejo, teža gre na sprednjo nogo, lopar konča pred čelom. Backhand ima krajšo pripravo pred trebuhom in manj rotacije trupa. Ohranjena sta zaporedje sklepov in spin na zapestju. Vzmeti komolca blažijo obrat smeri pri pokrčeni roki.
+- Node, sintetični preizkus animateGuy z nadomestki za matematiko Three.js, obe strani, oba zamaha, drive/slice/smash, tri višine in tri hitrosti. Pri 60/144/165 Hz skupaj 324 stikov z napako pod 10⁻¹⁵ m. Največji zasuk loparja na sličico 15,10/6,40/5,59°, trupa 10,12/4,25/3,71°, lokalni premik loparja 21,25/9,33/8,14 cm. Pri 60 Hz je največji premik komolca padel s 46,83 na 16,93 cm. Zasuk loparja se je v istem testu povečal s 13,89 na 15,10°. Node --check uspešen. Brez pregleda v WebGL in brez commita.
+
+## 2026-12-17 22:58, CLAUDE
+- Wider spin range (drive top 120+130q, slice -(120+120q), drag up to 170 top / 260 side). `solveShot` eases side spin first and damps its aim steps: max-spin shots now miss 0-0.8 % (was up to 16 %).
+- CPU medium `read` 0.35 keeps the balance with the stronger spin (player wins 74 / 54 / 31 %). Mouse `SENS` 0.864 (+8 %).
+- `p.spinT`, `p.spinS` set on every hit (also online) for the wrist animation. Reviewed CODEX arm work in the browser: poses match Jay's reference clip, full match without errors, 93 draw calls.

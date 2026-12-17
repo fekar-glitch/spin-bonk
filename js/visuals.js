@@ -369,6 +369,7 @@ const athletePupilMaterial=bas(0x261918);
 const athleteTau=2*Math.PI;
 const jointUp=new THREE.Vector3(0,1,0),jointAxis=new THREE.Vector3(),jointBend=new THREE.Vector3();
 const paddleOffset=new THREE.Vector3(),paddleEuler=new THREE.Euler(0,0,0,'YXZ');
+const poseNeck=new THREE.Quaternion();
 const poseTarget=new THREE.Vector3();
 
 function athleteEllipsoid(color,x,y,z,rx,ry,rz,tilt=0){
@@ -554,6 +555,7 @@ function makeGuy(col,band,rotY){
     contact:new THREE.Vector3(),stride:0,runX:0,runZ:0,queue:0,prep:0,recoil:0,
     score:0,hopLeft:0,droop:0,serve:0,palmLift:0,swinging:false,contactSeen:false,
     contactAt:0,contactPending:false,impact:null,prepHand:1,shotMode:'drive',prevSwing:-1,
+    service:false,serveTop:0,serveSide:0,
     prevX:0,prevZ:0,vx:0,vz:0,leanX:0,leanZ:0,carryX:0,carryZ:0,feetReady:false};
   const skin=cpu?0xc88964:0xe9aa80,skinWarm=cpu?0xa95947:0xbc735a;
   const hair=cpu?0x292026:0x69402c,shorts=cpu?0x282630:0x182940;
@@ -706,6 +708,7 @@ function fxHit(index,mode,q=1){
   const gy=PL[index].guy;
   gy.contact.set(ball.p.x,ball.p.y,ball.p.z);
   gy.contactPending=true;
+  gy.service=mode==='serve';
   gy.contactAt=index===0||mode==='serve'?0.12:0.13;
   gy.contactSeen=false;
   const jay=mode==='jay';
@@ -780,7 +783,7 @@ function lookAtBall(gy){
 function poseSprings(){
   const bank={};
   for(const name of ('vx vz leanX leanZ queue serve palm lift prep recoil droop air hip height pitch yaw roll gaze '+
-    'shoulder wristX wristY wristZ x y z freeX freeY freeZ bend').split(' ')){
+    'pelvis shoulder elbow wrist overhead back short top side wristX wristY wristZ x y z freeX freeY freeZ bend elbowX elbowY elbowZ').split(' ')){
     bank[name]={x:NaN,v:0,goal:0};
   }
   return bank;
@@ -798,15 +801,15 @@ function spring(s,goal,w,dt){
 function visualBall(){return typeof ballR==='undefined'?ball.p:ballR}
 
 function stanceOffset(side,lunge,recoil){
-  return side*(0.295+recoil*0.065)+lunge*(side*lunge>0?0.21:-0.055);
+  return side*(0.383+recoil*0.035)+lunge*(side*lunge>0?0.245:-0.025);
 }
 function poseFeet(gy,px,pz,dir,dt,speed,run,lunge,recoil,air,cheer,remote){
   const distance=Math.hypot(px-gy.prevX,pz-gy.prevZ);
   const reset=!gy.feetReady||distance>0.42;
   gy.prevX=px;gy.prevZ=pz;gy.feetReady=true;
   const travel=reset?0:remote?Math.min(distance,speed*dt):distance;
-  gy.stride=(gy.stride+travel/0.80)%1;
-  const lead=Math.min(0.18,speed*0.072)/Math.max(speed,0.01);
+  gy.stride=(gy.stride+travel/0.96)%1;
+  const lead=Math.min(0.215,speed*0.08)/Math.max(speed,0.01);
   const moveX=gy.runX*lead,moveZ=gy.runZ*lead;
   const baseX=px*dir,baseZ=pz*dir;
   // Choose the foot furthest behind its next placement. A phase gate
@@ -816,7 +819,7 @@ function poseFeet(gy,px,pz,dir,dt,speed,run,lunge,recoil,air,cheer,remote){
     for(let i=0;i<2;i++){
       const side=2*i-1,leg=gy.legs[i];
       const dx=baseX+stanceOffset(side,lunge,recoil)-leg.plantX;
-      const dz=baseZ+side*0.046-leg.plantZ;
+      const dz=baseZ+side*0.073-leg.plantZ;
       const gap=Math.hypot(dx,dz),ahead=Math.hypot(dx+moveX,dz+moveZ);
       const moving=speed>=0.55&&travel>0;
       const need=moving?ahead:gap;
@@ -828,7 +831,7 @@ function poseFeet(gy,px,pz,dir,dt,speed,run,lunge,recoil,air,cheer,remote){
   for(let i=0;i<2;i++){
     const side=2*i-1,leg=gy.legs[i];
     const spread=stanceOffset(side,lunge,recoil);
-    const neutralX=baseX+spread,neutralZ=baseZ+side*0.046;
+    const neutralX=baseX+spread,neutralZ=baseZ+side*0.073;
     if(reset){
       leg.plantX=leg.stepX=neutralX;
       leg.plantZ=leg.stepZ=neutralZ;
@@ -841,8 +844,8 @@ function poseFeet(gy,px,pz,dir,dt,speed,run,lunge,recoil,air,cheer,remote){
       const adjust=speed<0.55;
       leg.inSwing=true;leg.stepX=fx;leg.stepZ=fz;leg.phase=0;
       leg.startYaw=leg.yaw;
-      leg.rate=adjust?8.5:Math.max(8.5,speed/0.32);
-      leg.height=adjust?0.032:0.045+0.09*run;
+      leg.rate=adjust?8.5:Math.max(8.5,speed/0.36);
+      leg.height=adjust?0.032:0.042+0.064*run;
     }
     if(leg.inSwing){
       leg.phase=Math.min(1,leg.phase+dt*leg.rate);
@@ -864,6 +867,10 @@ function poseFeet(gy,px,pz,dir,dt,speed,run,lunge,recoil,air,cheer,remote){
   }
 }
 
+// Shift the same release through the joints in 30 ms increments.
+function strokeTurn(t,delay){
+  return 2*poseEase((t+0.16-delay)/0.16)-1;
+}
 function animateGuy(p,index,dt){
   const gy=p.guy,player=index===0,dir=player?-1:1;
   dt=clamp(dt,0,0.05);
@@ -960,73 +967,137 @@ function animateGuy(p,index,dt){
   // pulse settles the racket without resetting any angular velocity.
   const finish=Math.sin(Math.PI*clamp(recovery/0.95,0,1))**2
     -0.07*Math.sin(Math.PI*poseEase((recovery-0.84)/0.16))**2;
-  const shoulder=spring(sp.shoulder,finish,58,dt);
-  const strike=afterContact?1-poseEase(recovery):gy.prep;
+  const strike=afterContact?1-poseEase((recovery-0.18)/0.82):gy.prep;
+  const clock=afterContact?recovery*(SW-gy.contactAt-DT):-remaining;
+  // Coil before the racket approaches the predicted hit, even on a short CPU return.
+  const coil=guide&&gy.shotMode==='drive'?poseEase((0.37-remaining)/0.20):prep;
+  const load=afterContact?1-poseEase((recovery-0.42)/0.58):coil;
+  const service=toss||afterContact&&gy.service;
+  const compact=spring(sp.short,service?1:0,60,dt);
+  const back=spring(sp.back,forehand?0:1,55,dt);
+  // The CPU only decides at impact. Raise its guard for a possible smash.
+  const high=!player&&guide&&guide.y>TY+0.42;
+  const overhead=spring(sp.overhead,service?0:gy.shotMode==='smash'?1:high?0.76:0,55,dt);
+  const release=clock-0.27*Math.min(0,clock)*(1-back)*(1-compact)*(1-overhead);
+  const torque=hand*load*(forehand?1:0.30)*(1-0.60*compact);
+  const pelvis=spring(sp.pelvis,torque*strokeTurn(release,0),82,dt);
+  const shoulder=spring(sp.shoulder,torque*strokeTurn(release,0.03),82,dt);
+  const elbow=spring(sp.elbow,load*strokeTurn(clock,0.06),82,dt);
+  const wrist=spring(sp.wrist,hand*load*strokeTurn(clock,0.09),60,dt);
   const recoil=gy.recoil;
-  const slice=gy.shotMode==='slice'?1:0,smash=gy.shotMode==='smash'?1:0;
+  const slice=gy.shotMode==='slice'?1:0,smash=!service&&gy.shotMode==='smash'?1:0;
+  // Preview the queued brush, then blend in the spin resolved by physics.
+  // Serve skips doHit, so sample its angular velocity once before the bounce.
+  if(firstContact&&service){
+    gy.serveTop=clamp((ball.w.x*ball.v.z-ball.w.z*ball.v.x)/(260*Math.hypot(ball.v.x,ball.v.z)||1),-1,1);
+    gy.serveSide=clamp(ball.w.y/260,-1,1);
+  }
+  const preview=slice?-0.67:smash?0.19:service?0.27:0.77;
+  const top=spring(sp.top,afterContact?(service?gy.serveTop:p.spinT)??preview:
+    clamp(preview-(queued?dragAmt(p.q.dy,120)*170/260:0),-1,1),66,dt);
+  const sideSpin=spring(sp.side,afterContact?(service?gy.serveSide:p.spinS)??0:
+    player&&(queued||toss)?clamp(sideIn()*(toss?150:230)/260-(queued?dragAmt(p.q.dx,120):0),-1,1):0,66,dt);
   const launch=player?1:poseEase(recovery/0.30);
   const air=spring(sp.air,smash*(afterContact?launch*(1-recovery**2):poseEase((0.18-remaining)/0.18)*gy.prep),48,dt);
   const reach=clamp(((gy.contact.x-px)*dir+0.29)*1.45,-0.65,1);
   const lunge=spring(sp.hip,clamp(gy.runX*0.14+gy.leanX*0.13-hand*recoil*0.63
     +reach*strike*(1-air)+(forehand?0:finish*0.46),-1,1),54,dt);
+  // Local -X is the racket side. Push off that leg towards the staggered front foot.
+  const drive=(1-back)*(1-compact)*(1-overhead)*poseEase((top+0.36)/0.65);
+  const transfer=drive*Math.max(0,pelvis);
+  const depth=0.018+0.082*transfer;
   const breath=Math.sin(time*5.2+index)*0.014*(1-run);
-  const bob=Math.cos(gy.stride*athleteTau*2)*0.027*run;
+  const bob=Math.cos(gy.stride*athleteTau*2)*0.016*run;
   const hop=cheer*0.20+air*0.27;
-  const hipY=spring(sp.height,0.705+breath+bob-0.118*Math.abs(lunge)-0.046*gy.serve-0.04*strike-0.04*gy.droop+cheer*0.038,65,dt);
+  const hipY=spring(sp.height,0.638+breath+bob-0.092*Math.abs(lunge)-0.045*run+0.066*transfer-0.046*gy.serve-0.04*strike-0.04*gy.droop+cheer*0.038,65,dt);
   gy.g.position.set(px,hop,pz);
-  gy.torso.position.set(lunge*0.15+gy.serve*0.075,hipY,0.018);
+  gy.torso.position.set(lunge*0.17+gy.serve*0.075+0.105*transfer,hipY,depth);
   gy.torso.rotation.set(
-    spring(sp.pitch,0.34+gy.runZ*0.026+gy.leanZ*0.22+gy.serve*0.12+gy.droop*0.21+strike*0.13-air*0.31-cheer*0.34,46,dt),
-    spring(sp.yaw,hand*(-recoil*0.68+finish*0.68)+gy.serve*0.58+(forehand?0:0.73*strike),45,dt),
+    spring(sp.pitch,0.45-0.16*transfer+gy.runZ*0.026+gy.leanZ*0.22+gy.serve*0.12+gy.droop*0.21+strike*0.13
+      -air*0.31+overhead*(0.24*finish+0.18*elbow)-cheer*0.34,46,dt),
+    (0.63+0.21*drive*poseEase(-shoulder))*shoulder+spring(sp.yaw,gy.serve*0.32+(forehand?0:0.26*strike),45,dt),
     spring(sp.roll,-lunge*0.19-gy.leanX*0.24,46,dt)
   );
-  gy.head.rotation.set(-gy.torso.rotation.x*0.70+gy.droop*0.38-cheer*0.24,0,cheer*0.10);
-  poseTarget.set((b.x-px)*dir,b.y-hipY-hop,(b.z-pz)*dir);
-  gy.head.rotation.y=spring(sp.gaze,clamp(Math.atan2(poseTarget.x,Math.max(0.2,poseTarget.z))-gy.torso.rotation.y,-0.57,0.57)*(1-cheer),38,dt);
+  // Aim in player space, cancelling the chest's yaw and roll at the neck.
+  poseTarget.copy(gy.head.position).applyQuaternion(gy.torso.quaternion).add(gy.torso.position);
+  const gaze=Math.atan2((b.x-px)*dir-poseTarget.x,Math.max(0.2,(b.z-pz)*dir-poseTarget.z));
+  paddleEuler.set(0.30*gy.torso.rotation.x+gy.droop*0.38-cheer*0.24,
+    spring(sp.gaze,clamp(gaze,-0.65,0.65)*(1-cheer),38,dt),cheer*0.10);
+  gy.head.quaternion.setFromEuler(paddleEuler).premultiply(poseNeck.copy(gy.torso.quaternion).invert());
 
   const step=Math.sin(gy.stride*athleteTau);
-  const idleX=-0.42-gy.serve*0.10+cheer*0.05;
-  const idleY=hipY+0.19-cheer*0.17-step*run*0.065-gy.droop*0.20;
-  const idleZ=0.245-step*run*0.10-gy.serve*0.24;
+  const idleX=-0.31-gy.serve*0.10+cheer*0.05;
+  const idleY=hipY+0.34-cheer*0.17-step*run*0.065-gy.droop*0.20;
+  const idleZ=0.475-step*run*0.075-gy.serve*0.43;
   const contactX=(gy.contact.x-px)*dir,contactZ=(gy.contact.z-pz)*dir;
+  const wind=Math.max(0,-elbow),full=1-0.69*compact;
+  const lift=wind*overhead;
+  const contactY=gy.contact.y-hop;
+  // Anchor the backswing beside the knee or in front of the abdomen.
+  const tuck=back*(1-compact)*(1-overhead);
+  const set=poseEase(wind)*(drive+tuck);
+  const setX=gy.torso.position.x-0.47+0.55*back;
+  const setY=hipY-0.18+0.44*back;
+  const setZ=0.025+0.39*back;
+  const across=(0.32-contactX)*(1-back)+0.08*back;
+  const highFinish=drive*finish;
+  const targetX=idleX+(contactX-idleX)*strike;
+  const targetY=idleY+(contactY-idleY)*strike;
+  const targetZ=idleZ+(contactZ-idleZ)*strike;
   gy.arm.position.set(
-    spring(sp.x,idleX+(contactX-idleX)*strike+recoil*(forehand?-0.26:-0.10)+finish*((forehand?0.46:0.18)+gy.carryX),43,dt),
-    spring(sp.y,idleY+(gy.contact.y-idleY-hop)*strike+recoil*(0.10+slice*0.19+smash*0.98)
-      +finish*(0.43-slice*0.46+smash*0.10),43,dt),
-    spring(sp.z,idleZ+(contactZ-idleZ)*strike+recoil*(forehand?-0.48:0.04)+finish*(0.09+gy.carryZ),43,dt)
+    spring(sp.x,targetX+(setX-targetX)*set+(1-set)*wind*full*(-0.19-0.16*back+0.23*overhead)
+      +finish*(full*across+gy.carryX)+highFinish*(0.17-targetX-across),55,dt),
+    spring(sp.y,targetY+(setY-targetY)*set+(1-set)*wind*(0.05-top*0.22)+lift*1.16
+      +(finish-highFinish)*full*(0.15+top*0.26-overhead*0.50-0.17*tuck)+highFinish*(hipY+0.703-targetY),55,dt),
+    spring(sp.z,targetZ+(setZ-targetZ)*set-(1-set)*wind*full*(0.51-0.46*back+overhead*(0.24+0.46*back))
+      +finish*(full*(0.08+0.07*back+0.16*Math.max(0,-top))+gy.carryZ)+highFinish*(0.43-targetZ),55,dt)
   );
   // Match the visible ball exactly without filtering the impact itself.
   // Both ends of the constraint have zero slope.
-  const lock=afterContact?1-poseEase(recovery/0.54)
-    :guide||toss?poseEase(1-remaining/0.205):0;
+  const lock=afterContact?1-poseEase(recovery/0.40)
+    :guide||toss?poseEase(1-remaining/0.145):0;
   if(lock>0){
     poseTarget.set(contactX,gy.contact.y-hop,contactZ);
     gy.arm.position.lerp(poseTarget,lock);
   }
+  // A signed pass through zero keeps velocity through the locked frame.
+  const u=clamp(clock/0.085,-1,1);
+  const brush=u*(1-u*u)**2*load;
+  gy.arm.position.x+=brush*(0.19*sideSpin+0.23*compact);
+  gy.arm.position.y+=brush*(0.25*top-0.22*overhead-0.12*compact);
+  gy.arm.position.z+=brush*0.09;
+  // Local +Z is the face normal. Positive X rotation closes it (normal down).
   paddleEuler.set(
-    spring(sp.wristX,-0.22+recoil*(forehand?-0.37:0.61)+slice*(0.74*strike-0.35*finish)-smash*shoulder*0.62,40,dt),
-    spring(sp.wristY,-0.25+hand*(0.22*strike-1.10*recoil+1.04*shoulder),40,dt),
-    spring(sp.wristZ,0.46+(forehand?-0.44:-1.22)*strike+recoil*(forehand?0.81:-0.54)-hand*shoulder*0.77+cheer*2.15,40,dt)
+    spring(sp.wristX,-0.10*(1-strike)+0.49*top*strike-0.50*wind*overhead
+      +0.53*overhead*finish-compact*0.28*finish,42,dt),
+    spring(sp.wristY,-0.25*(1-strike)+0.39*sideSpin*strike,44,dt)+0.56*wrist,
+    spring(sp.wristZ,0.46-(0.26+back*1.03)*strike+wind*(0.65-back*1.03)*(1-overhead)
+      +finish*(back*0.92-0.54-overhead*0.43)+cheer*2.15,31,dt)
+      -wrist*(0.26*top+0.24*compact+0.12*sideSpin)
   );
   gy.arm.quaternion.setFromEuler(paddleEuler);
 
-  const bend=spring(sp.bend,forehand?1.12:0.68,42,dt);
+  const bend=spring(sp.bend,forehand?1.12:0.68,42,dt)-0.25*elbow;
   poseFeet(gy,px,pz,dir,dt,speed,run,lunge,recoil,air,cheer,remote);
   for(let i=0;i<2;i++){
     const side=2*i-1,leg=gy.legs[i],limb=gy.arms[i];
-    leg.hip.set(side*0.087,hipY-0.018,-0.025);leg.hip.x+=gy.torso.position.x;
-    athleteIK(leg.hip,leg.ankle,leg.knee,0.358,0.351,side*0.39+lunge*0.15,0,1);
+    leg.hip.set(side*0.087*Math.cos(0.54*pelvis),hipY-0.018,depth-0.043-side*0.087*Math.sin(0.54*pelvis));
+    leg.hip.x+=gy.torso.position.x;
+    athleteIK(leg.hip,leg.ankle,leg.knee,0.358,0.351,side*0.56+lunge*0.15,0,1);
     connectAthleteLimb(leg.upper,leg.hip,leg.knee);
     connectAthleteLimb(leg.lower,leg.knee,leg.ankle);
 
-    limb.shoulder.set(side*0.167,0.326,-side*hand*shoulder*0.025).applyQuaternion(gy.torso.quaternion).add(gy.torso.position);
+    limb.shoulder.set(side*(0.167-0.012*Math.abs(shoulder)),
+      0.326-side*(0.045*wind*overhead+0.018*back*strike),-side*shoulder*0.043)
+      .applyQuaternion(gy.torso.quaternion).add(gy.torso.position);
     if(i===0){
       paddleOffset.set(0,-0.156,0).applyQuaternion(gy.arm.quaternion);
       limb.hand.position.copy(gy.arm.position).add(paddleOffset);
       limb.hand.quaternion.copy(gy.arm.quaternion);
     }else{
-      limb.hand.position.set(0.34+recoil*0.27+strike*0.24-air*0.18,hipY+0.18+cheer*0.58+strike*0.12-gy.droop*0.29+gy.palmLift*0.22,
-        0.25+step*run*0.12-recoil*0.30-finish*0.09-cheer*0.20);
+      limb.hand.position.set(0.285+strike*0.09-air*0.18+shoulder*0.14-0.22*drive*wind,
+        hipY+0.29+cheer*0.58+strike*0.12-gy.droop*0.29+gy.palmLift*0.22+wind*overhead*0.14,
+        0.47+step*run*0.075-shoulder*0.14-cheer*0.20);
       poseTarget.set((b.x-px)*dir,b.y-hop-0.047,(b.z-pz)*dir);
       if(toss)poseTarget.y=Math.min(poseTarget.y,TY+0.28);
       gy.fingers.visible=servePalm>0.01;gy.fingers.scale.y=servePalm;
@@ -1038,7 +1109,12 @@ function animateGuy(p,index,dt){
     }
     limb.wrist.copy(limb.hand.position);
     athleteIK(limb.shoulder,limb.wrist,limb.elbow,0.257,0.235,
-      side*(i===0?bend:0.68),-0.86+cheer*i*0.48,-0.26-recoil*0.35);
+      side*(i===0?bend:0.68),i===0?-0.86+back*strike*0.67+wind*overhead*1.04:-0.86+cheer*0.48,
+      i===0?0.12+back*strike*0.48+elbow*0.20:0.12-recoil*0.18);
+    // Near a folded arm the projected bend hint can reverse in a frame.
+    // Filter only the intermediate joint, leaving the grip and hit exact.
+    if(i===0)limb.elbow.set(spring(sp.elbowX,limb.elbow.x,74,dt),
+      spring(sp.elbowY,limb.elbow.y,74,dt),spring(sp.elbowZ,limb.elbow.z,74,dt));
     connectAthleteLimb(limb.upper,limb.shoulder,limb.elbow);
     connectAthleteLimb(limb.lower,limb.elbow,limb.wrist);
   }

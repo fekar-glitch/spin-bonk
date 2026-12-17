@@ -54,7 +54,7 @@ const netMsgs={
     for(const a of['x','y','z'])ballOff[a]=clamp(r0[a]-ball.p[a],-0.8,0.8);
     Object.assign(prevB,ball.p);
     S.phase='rally';S.last=1;S.serving=serve;S.jay=!serve&&!!m.j;if(!serve)S.rally++;S.own=false;S.recv=false;S.netHit=false;S.stall=0;
-    C.plan=null;C.hitDone=true;C.hand=m.h===-1?-1:1;C.swingT=0.12;C.sq=1;
+    C.plan=null;C.hitDone=true;C.hand=m.h===-1?-1:1;{const w=ball.w,v=ball.v,hv=Math.hypot(v.x,v.z)||1;C.spinT=clamp((w.x*v.z-w.z*v.x)/hv/260,-1,1);C.spinS=clamp(w.y/260,-1,1)}C.swingT=0.12;C.sq=1;
     if(mode==='smash'&&!serve){SFX.smash();shake=0.08+0.08*q}else SFX.paddle(Math.hypot(ball.v.x,ball.v.z));
     if(S.jay)jayShow();
     fx('fxHit',1,serve?'serve':S.jay?'jay':mode,q);afterHit(1);

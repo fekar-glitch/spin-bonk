@@ -1,13 +1,13 @@
 // Spin Bonk: game state, rules, CPU, input, audio, loop. OWNER: Claude.
 // Classic script: top-level names are shared with the other js/*.js files.
-const mkP=(z,rot,col,band)=>({x:0,z,vx:0,vz:0,swingT:-1,hand:1,mode:'drive',hitDone:true,hop:0,sq:0,plan:null,el:0,react:0,guy:makeGuy(col,band,rot)});
+const mkP=(z,rot,col,band)=>({spinT:0,spinS:0,x:0,z,vx:0,vz:0,swingT:-1,hand:1,mode:'drive',hitDone:true,hop:0,sq:0,plan:null,el:0,react:0,guy:makeGuy(col,band,rot)});
 const P=mkP(2.0+ZX,Math.PI,0x3fb8ff,0xffe14d),C=mkP(-2.0-ZX,0,0xff8a3d,0x8a7dff),PL=[P,C];
 
 // ================= GAME STATE =================
 const ball={p:{x:0,y:TY+0.4,z:0},v:{x:0,y:0,z:0},w:{x:0,y:0,z:0}};
 const S={phase:'menu',score:[0,0],server:0,first:0,last:-1,serving:false,own:false,recv:false,timer:0,stall:0,assist:true,diff:'med',serveMode:'drive',serveT:null,pHit:null,pHint:1,rt:0,drag:null,netHit:false,csx:0,rally:0,jay:false};
 // CPU: spd run speed, q shot quality, react/after reaction and contact delay, pace shot speed factor, place how often it aims away from the player, read how well it handles your spin
-const DIFFS={easy:{spd:3,q:0.42,react:0.28,after:0.24,pace:0.85,place:0,read:0},med:{spd:3.9,q:0.62,react:0.15,after:0.2,pace:1.1,place:0.45,read:0.3},hard:{spd:4.5,q:0.76,react:0.07,after:0.17,pace:1.25,place:0.7,read:0.6}};
+const DIFFS={easy:{spd:3,q:0.42,react:0.28,after:0.24,pace:0.85,place:0,read:0},med:{spd:3.9,q:0.62,react:0.15,after:0.2,pace:1.1,place:0.45,read:0.35},hard:{spd:4.5,q:0.76,react:0.07,after:0.17,pace:1.25,place:0.7,read:0.6}};
 const RUN=4.1,REACH=1.05; // player auto-run speed and sideways reach
 const DIFF=()=>DIFFS[S.diff]||DIFFS.med;
 
@@ -32,7 +32,7 @@ cv.addEventListener('contextmenu',e=>e.preventDefault());
 const aim={x:0,z:-0.9},AIMPX=0.45,DRAGDEAD=14;
 const mouse={x:innerWidth/2,y:innerHeight/2};
 // Pointer lock keeps the mouse inside the game; where the browser refuses it, normal mouse position is used.
-const SENS=0.8; // mouse speed while locked
+const SENS=0.864; // mouse speed while locked
 let paused=false,hadLock=false;
 const locked=()=>document.pointerLockElement===cv;
 const playing=()=>S.phase!=='menu'&&S.phase!=='over';
@@ -137,15 +137,15 @@ function doHit(k,q,hand,mode,T,tag){
   let hs,top,m=mode;S.jay=k===0&&jayReady();if(S.jay){m='smash';q=1}
   if(m==='smash'&&!S.jay&&b.p.y<TY+0.3){m='drive';q*=0.8}
   if(m==='smash'){hs=15+5*q;top=50}
-  else if(m==='slice'){hs=6.2+1.8*q;top=-(110+70*q)}
-  else{hs=8.5+3.5*q;top=140+90*q}
+  else if(m==='slice'){hs=6.2+1.8*q;top=-(120+120*q)}
+  else{hs=8.5+3.5*q;top=120+130*q}
   if(S.jay){hs=17;top=290} // heavy topspin keeps the fast ball on the table
   if(k===0&&S.drag){top+=S.drag.t;}
   // long rallies slowly speed up, and a fast incoming ball gives some of its pace back
   if(!S.jay)hs=hs*(1+Math.min(S.rally,14)*0.01)+clamp(hv-7,0,6)*0.08*q;
   S.rally++;
   if(k===1)hs*=DIFF().pace;
-  const side=(k===0?sideIn()*190+(S.drag?S.drag.s:0):rnd(-1,1)*DIFF().q*120)+hand*(k===0?25:-25);
+  const side=(k===0?sideIn()*230+(S.drag?S.drag.s:0):rnd(-1,1)*DIFF().q*170)+hand*(k===0?25:-25);
   // player: a PERFECT hit (q>0.88) goes exactly where aimed, weaker timing spreads gradually
   const miss=k===0?clamp((0.88-q)/0.88,0,1):1-q,err=k===0?Math.pow(miss,1.3)*0.3:Math.pow(miss,1.5)*0.62,tg={x:T.x+gauss()*err,z:T.z+gauss()*err*0.8};
   if(k===1&&q<0.22&&Math.random()<0.5)tg.z*=1.4;
@@ -153,6 +153,8 @@ function doHit(k,q,hand,mode,T,tag){
   b.v={...sol.v};b.w={...sol.w};
   // incoming spin kicks off the racket: topspin flies up/long, backspin drops into the net
   b.v.y+=0.0032*incTop*(m==='slice'?0.35:1)*(k===0?miss:(1-0.7*q)*(1-DIFF().read));
+  // spin of this shot for the animation: spinT +1 heavy topspin .. -1 heavy backspin, spinS side spin -1..1
+  PL[k].spinT=clamp(top/260,-1,1);PL[k].spinS=clamp(side/260,-1,1);
   S.last=k;S.recv=false;S.serving=false;S.stall=0;S.netHit=false;
   PL[k].sq=1;
   const kmh=Math.round(Math.hypot(b.v.x,b.v.y,b.v.z)*3.6);
@@ -264,7 +266,7 @@ function playerHit(){
   const qt=lead>=0.06&&lead<=0.42?1:lead>0.42?clamp(1-(lead-0.42)/0.5,0.35,1):clamp(0.75+lead*4,0.3,1);
   const qx=clamp(1-Math.max(0,Math.abs(b.x-(P.x+hand*0.42))-0.25)/0.8,0.4,1);
   const q=clamp(qt*qx,0.05,1),tag=lead<0.06?'LATE':lead>0.42?'EARLY':'OK';
-  S.drag={t:-dragAmt(P.q.dy,120)*90,s:-dragAmt(P.q.dx,120)*170};
+  S.drag={t:-dragAmt(P.q.dy,120)*170,s:-dragAmt(P.q.dx,120)*260}; // wider spin range
   const special=streak>=JAYN;
   doHit(0,q,hand,P.q.mode,{x:P.q.x,z:P.q.z},tag);S.drag=null;if(!special)jayCount(q>0.88);
 }
