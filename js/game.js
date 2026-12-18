@@ -128,7 +128,7 @@ function sampleBrush(q,dx,dy,stamp){
   const x=q.dx-brushTrace[i+1],y=q.dy-brushTrace[i+2],len=Math.hypot(x,y);
   const interval=now-brushTrace[i];
   const velocity=Math.max(0,len-DRAGDEAD)/Math.max(40,interval);
-  if(velocity>q.peak){
+  if(velocity>(q.peak||0)){
     q.peak=velocity;
     const u=clamp(velocity/1.65,0,1),gain=u*u*(3-2*u)/len;
     q.lift=-y*gain;q.curve=-x*gain;

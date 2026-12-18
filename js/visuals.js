@@ -615,6 +615,10 @@ function updateAthleteBatches(gy,alpha){
       const part=batch.parts[j];
       if(part.visible&&part.parent.visible){
         tmpM.multiplyMatrices(cam.matrixWorldInverse,part.matrixWorld).toArray(batch.matrices,j*16);
+        // A rare degenerate pose must hide one part for a frame, never stop the frame:
+        // three.js throws on a matrix uniform array that starts with NaN.
+        let finite=true;for(let e=j*16;e<j*16+16;e++)if(!Number.isFinite(batch.matrices[e])){finite=false;break}
+        if(!finite){batch.matrices.fill(0,j*16,j*16+16);if(!gy.nanSeen){gy.nanSeen=true;console.warn('athlete pose NaN',part.name||j,gy.stroke,gy.prep)}}
       }else batch.matrices.fill(0,j*16,j*16+16);
     }
   }
@@ -1109,7 +1113,7 @@ function animateGuy(p,index,dt){
   }
   const preview=service?(slice?-170:gy.shotMode==='smash'?135:90):
     baseSpin(style,1,guide?.top||0);
-  const brushed=queued?brushedTop(gy.shotMode,preview,p.q.lift*300):preview;
+  const brushed=queued?brushedTop(gy.shotMode,preview,(p.q.lift||0)*300):preview;
   const top=spring(sp.top,afterContact?(service?gy.serveTop:p.spinT):
     clamp(brushed/500,-1,1),66,dt);
   const sideSpin=spring(sp.side,afterContact?(service?gy.serveSide:p.spinS)??0:
@@ -1402,7 +1406,7 @@ function render(dt){
   reticle.position.set(aim.x,TY+0.004,depth);
   const rs=1+Math.sin(time*6)*0.08;reticle.scale.set(rs,rs,rs);retM.color.set(MODECOL[mode]);
   const side=preview?preview.w.y:brushSide(P.q);
-  const drag=ready&&P.q?P.q.lift*300:0;
+  const drag=ready&&P.q?(P.q.lift||0)*300:0;
   if(reticle.visible&&(ready||serving)){
     showSpin(brushMark,reticle.position,drag,-side,2.1);
     brushMark.position.y+=0.012;
