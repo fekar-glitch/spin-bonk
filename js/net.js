@@ -3,7 +3,7 @@
 // Authority: the client the ball is flying TO rules that flight (hit or point). The other side waits for its message, so scores cannot diverge.
 // Latency: after my hit the ball flies slightly slower on my screen (NET.rate), so the friend's answer arrives when the ball reaches them.
 const NET={on:false,host:false,rate:1,acc:0,rtt:0.06,conn:null,peer:null,first:0,want:false,theirs:false,seen:0,pos:{x:0,z:0,vx:0,vz:0,at:0}};
-const NETV=1,NETID='spinbonk-v1-',NETABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const NETV=2,NETID='spinbonk-v1-',NETABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const WHY=['','V mrežo','Servis mora najprej odskočiti na svoji strani','Napaka pri servisu','Odboj na lastni strani','Žogica je šla ven','vrnil'];
 const nnum=(v,m)=>typeof v==='number'&&isFinite(v)?clamp(v,-m,m):0;
 const nmode=m=>m==='slice'||m==='smash'?m:'drive';

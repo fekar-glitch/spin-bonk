@@ -13,11 +13,21 @@ const DIFF=()=>DIFFS[S.diff]||DIFFS.med;
 
 // Render positions between physics ticks, so movement is smooth at any screen refresh rate. visuals.js draws these.
 const ballR={x:0,y:TY+0.4,z:0},ballOff={x:0,y:0,z:0},prevB={x:0,y:TY+0.4,z:0}; // ballOff: online correction that fades out
+const impactPos={x:0,y:0,z:0};
+let showImpact=false;
 for(const p of PL){p.rx=p.ox=p.x;p.rz=p.oz=p.z}
 function keepPrev(){const b=ball.p;prevB.x=b.x;prevB.y=b.y;prevB.z=b.z;for(const p of PL){p.ox=p.x;p.oz=p.z}}
 function smooth(dt){
   const b=ball.p,k=clamp(acc/DT,0,1),f=Math.exp(-16*dt),jump=Math.abs(b.x-prevB.x)+Math.abs(b.y-prevB.y)+Math.abs(b.z-prevB.z)>0.5;
-  for(const a of['x','y','z']){ballOff[a]*=f;ballR[a]=(jump?b[a]:prevB[a]+(b[a]-prevB[a])*k)+ballOff[a]}
+  // Show the actual contact even if a frame spans several simulation
+  // ticks. Blend out the fractional frame of delay over the next flight.
+  const contact=showImpact&&!jump&&S.phase==='rally';
+  for(const a of['x','y','z']){
+    const pos=jump?b[a]:prevB[a]+(b[a]-prevB[a])*k;
+    ballOff[a]=contact?impactPos[a]-pos:ballOff[a]*f;
+    ballR[a]=pos+ballOff[a];
+  }
+  showImpact=false;
   for(const p of PL){const j=Math.abs(p.x-p.ox)+Math.abs(p.z-p.oz)>0.5;p.rx=j?p.x:p.ox+(p.x-p.ox)*k;p.rz=j?p.z:p.oz+(p.z-p.oz)*k}
 }
 
@@ -31,6 +41,11 @@ cv.addEventListener('contextmenu',e=>e.preventDefault());
 // After a click the target stays locked; dragging with the button held only adds spin.
 const aim={x:0,z:-0.9},AIMPX=0.45,DRAGDEAD=14;
 const mouse={x:innerWidth/2,y:innerHeight/2};
+addEventListener('resize',()=>{
+  const scale=AIMPX*innerHeight/(HW-0.08);
+  mouse.x=innerWidth/2+aim.x*scale;
+  mouse.y=innerHeight/2+(aim.z+0.72+ZX/2)*scale;
+});
 // Pointer lock keeps the mouse inside the game; where the browser refuses it, normal mouse position is used.
 const SENS=0.864; // mouse speed while locked
 let paused=false,hadLock=false;
@@ -62,14 +77,28 @@ function updAim(){
   const k=(HW-0.08)/(AIMPX*innerHeight);
   aim.x=clamp((mouse.x-innerWidth/2)*k,-HW+0.08,HW-0.08);aim.z=clamp(-0.72-ZX/2+(mouse.y-innerHeight/2)*k,-HL+0.08,-0.15);
 }
-const dragAmt=(d,full=155)=>Math.sign(d)*clamp((Math.abs(d)-DRAGDEAD)/(full-DRAGDEAD),0,1);
+const dragAmt=(d,full=155)=>{
+  const u=clamp((Math.abs(d)-DRAGDEAD)/(full-DRAGDEAD),0,1);
+  return Math.sign(d)*u*u*(3-2*u);
+};
 const sideIn=()=>(keys.KeyQ?1:0)-(keys.KeyE?1:0);
 const brushSide=q=>(q?.side??sideIn())*230-(q?dragAmt(q.dx)*260:0);
+function brushedTop(mode,base,drag){
+  if(mode==='lob')return base+0.35*drag;
+  // Brushing against the stroke can reverse it. In the natural direction
+  // leave a soft stop at the rubber's spin limit.
+  const room=420-Math.sign(drag)*base;
+  const gain=mode==='drive'&&drag<0?1.45:mode==='slice'&&drag>0?1.3:1;
+  return base+room*Math.tanh(gain*drag/room);
+}
 function curMode(e){
   if(S.phase==='rally'&&keys.KeyF)return 'lob';
   if(e?.shiftKey||keys.ShiftLeft||keys.ShiftRight)return 'slice';
   if(e?.altKey||keys.AltLeft||keys.AltRight||keys.Space)return 'smash';
   return 'drive';
+}
+function playableMode(mode,h){
+  return mode==='smash'&&h&&h.y<TY+0.42?'drive':mode;
 }
 cv.addEventListener('pointerdown',e=>{
   if(paused||e.button!==0&&e.button!==2)return;e.preventDefault();audio();if(playing())lockMouse();
@@ -78,7 +107,7 @@ cv.addEventListener('pointerdown',e=>{
   if(S.phase==='rally'&&S.last===1&&!P.hitDone&&!P.q&&S.pHit){
     if(!locked())trackMouse(e);
     updAim();
-    P.q={at:S.rt,mode,side:sideIn(),x:aim.x,z:aim.z,dx:0,dy:0,held:true};
+    P.q={at:S.rt,lead:S.pHit.t-S.rt,mode:playableMode(mode,S.pHit),side:sideIn(),x:aim.x,z:aim.z,dx:0,dy:0,held:true};
   }
 });
 
@@ -108,6 +137,7 @@ const fx=(n,...a)=>{const f=window[n];if(typeof f==='function')f(...a)};
 // ================= RULES / FLOW =================
 const serverFor=()=>{const[a,b]=S.score,t=a+b;return a>=6&&b>=6?(S.first+t)%2:(S.first+Math.floor(t/2))%2};
 function setupServe(){
+  showImpact=false;ballOff.x=ballOff.y=ballOff.z=0;wheelTotal=0;
   S.server=serverFor();S.phase='serve';S.timer=1.1;S.last=-1;S.serving=false;S.stall=0;S.rally=0;S.jay=false;S.csx=rnd(-0.4,0.4);C.plan=null;C.mode='drive';marker.visible=false;th.length=0;holdBall();
   P.q=null;S.pHit=null;S.preview=null;
   if(S.server===0)servePrompt();else msg(NET.on?'Servira prijatelj':'Servira CPU','',1.2);
@@ -122,20 +152,43 @@ function holdBall(){
 let serveLength=1;
 function servePrompt(){
   msg('Tvoj servis · '+['kratek','po meri','dolg'][serveLength],
-    'Kolešček ali 1–3 za dolžino · desni klik za rez · Q/E za stranski spin');
+    '1 kratek · 2 z miško · 3 dolg · kolešček za menjavo · desni klik za rez · Q levo / E desno');
 }
 function setLength(n){
   if(S.phase!=='serve'||S.server!==0||paused)return;
   serveLength=clamp(n,0,2);servePrompt();
 }
+let wheelTotal=0,wheelTime=-Infinity;
 cv.addEventListener('wheel',e=>{
-  if(S.phase==='serve'&&S.server===0&&!paused){e.preventDefault();setLength(serveLength-Math.sign(e.deltaY))}
+  if(S.phase!=='serve'||S.server!==0||paused||!e.deltaY)return;
+  e.preventDefault();
+  // Accumulate small trackpad events instead of skipping the middle preset.
+  if(e.timeStamp-wheelTime>180||wheelTotal*e.deltaY<0)wheelTotal=0;
+  wheelTime=e.timeStamp;
+  wheelTotal+=e.deltaY*(e.deltaMode?40:1);
+  if(Math.abs(wheelTotal)>=40){setLength(serveLength-Math.sign(wheelTotal));wheelTotal=0}
 },{passive:false});
 addEventListener('keydown',e=>{if(/^Digit[123]$/.test(e.code))setLength(Number(e.code.slice(-1))-1)});
 const serveZ=()=>serveLength===0?-0.55:serveLength===2?-HL+0.24:Math.min(aim.z,-0.5);
+const serveTop=mode=>mode==='slice'?-170:mode==='smash'?135:90;
 function serveSolution(k,pos){
-  const top=S.serveMode==='slice'?-170:S.serveMode==='smash'?135:90;
-  return solveServe(pos,S.serveT,top,S.serveSpin,S.serveLength);
+  return (k===0?playerServe:solveServe)(pos,S.serveT,serveTop(S.serveMode),S.serveSpin,S.serveLength);
+}
+function tossContact(b){
+  const c=cloneB(b);
+  c.v.y=2.8;
+  do{stepBall(c,DT)}while(c.v.y>=0||c.p.y>TY+0.3);
+  return c.p;
+}
+let serveGuide=null;
+function firstBounce(mode){
+  const x=aim.x,z=serveZ(),spin=sideIn()*165,origin=ball.p.x;
+  const g=serveGuide;
+  if(!g||g.x!==x||g.z!==z||g.origin!==origin||g.spin!==spin||g.mode!==mode||g.length!==serveLength){
+    const sol=playerServe(tossContact(ball),{x,z},serveTop(mode),spin,serveLength);
+    serveGuide={x,z,origin,spin,mode,length:serveLength,bounce:sol.bounces[0]};
+  }
+  return serveGuide.bounce;
 }
 function startToss(k,mode,remote=null){
   S.phase='toss';S.serveMode=mode;
@@ -148,9 +201,7 @@ function startToss(k,mode,remote=null){
   ball.v={x:0,y:2.8,z:0};msg('','',0.01);
   if(!remote){
     if(NET.on)netSend({t:'toss',m:mode,len:S.serveLength,x:S.serveT.x,z:S.serveT.z,spin:S.serveSpin,origin:ball.p.x});
-    const c=cloneB(ball);
-    do{stepBall(c,DT)}while(c.v.y>=0||c.p.y>TY+0.3);
-    S.preview=serveSolution(k,c.p);
+    S.preview=serveSolution(k,tossContact(ball));
   }
 }
 function strikeServe(){
@@ -194,20 +245,28 @@ function planReturn(h){
   }
 }
 function adjustReturn(h){
-  if(returnCount<2||h.t-S.rt<0.14||P.q)return;
+  if(returnCount<2||h.t-S.rt<0.14)return;
   // Lead a held retreat, but never ask for a ball behind the player.
-  const back=keys.KeyS||keys.ArrowDown;
-  const depth=P.z-0.42+(back?clamp((h.t-S.rt-0.08)*3,0,1.35):0);
-  if(!back&&P.z<HL+1.15&&h.t===returns[3])return;
+  const back=inputZ()>0;
+  if(!back&&(P.q||P.z<HL+1.15&&h.t===returns[3]))return;
+  // Match each candidate to where the defender can actually be at that
+  // time. Using the previous candidate's time fed back into itself on lobs.
   let j=0;
-  while(j+4<returnCount*4&&(returns[j+2]<depth||returns[j+3]<S.rt+0.14))j+=4;
+  while(j+4<returnCount*4){
+    const t=returns[j+3]-S.rt;
+    if(t<0.14){j+=4;continue}
+    const depth=back?Math.min(HL+3.6,P.z+projectMove('z',t)):P.z;
+    if(returns[j+2]>=depth-0.42)break;
+    j+=4;
+  }
   h.x=returns[j];h.y=returns[j+1];h.z=returns[j+2];h.t=returns[j+3];
 }
-// Project the support position under braking. Each new preparation starts BH in the dead band.
+// Predict the support position from movement intent. Start BH in the dead band.
 function prepareHand(p,h,left,fresh=false){
   if(!fresh&&left<=0.09)return;
   const speed=Math.hypot(p.vx,p.vz),t=Math.min(left,speed/BRAKE);
-  const x=p.x+p.vx*t*(1-0.5*BRAKE*t/(speed||1));
+  const x=p===P?clamp(P.x+projectMove('x',Math.min(left,0.12)),-2.4-WX,2.4+WX):
+    p.x+p.vx*t*(1-0.5*BRAKE*t/(speed||1));
   const d=(h.x-x)*(p===P?1:-1);
   p.hand=d>0.18?1:d<0.05||fresh?-1:p.hand;
   if(p===P)S.pHint=p.hand;
@@ -229,6 +288,8 @@ function planCpu(){
   C.mode=counter?'drive':pressure?'lob':h.y>TY+0.42&&Math.random()<0.65?'smash':'drive';C.hitDone=false;
 }
 function afterHit(k){
+  showImpact=k===0||!NET.on;
+  if(showImpact)Object.assign(impactPos,ball.p);
   S.rt=0;P.q=null;P.hitDone=k===1?false:true;
   if(k===0){if(NET.on)netFlight();else planCpu();marker.visible=false;S.pHit=null}
   else{
@@ -259,29 +320,30 @@ function doHit(k,q,hand,mode,T,tag){
   const p=PL[k],sign=k===0?1:-1,dx=T.x-b.p.x,dz=T.z-b.p.z;
   const momentum=(dx*p.vx+dz*p.vz)/(Math.hypot(dx,dz)||1);
   const lateral=Math.abs((b.p.x-p.x)*sign-offset(hand)),front=(p.z-b.p.z)*sign;
-  const strain=clamp(Math.max(lateral-0.28,front-0.74,-front-0.12,TY-b.p.y)*1.6,0,1);
+  const reach=k===0?Math.hypot(lateral,front-0.35)-0.58:0;
+  const strain=clamp(Math.max(lateral-0.28,front-0.74,-front-0.12,TY-b.p.y,reach)*1.6,0,1);
   let hs,top,m=mode;S.jay=k===0&&jayReady();if(S.jay){m='smash';q=1}
   if(m==='smash'&&!S.jay&&b.p.y<TY+0.42){m='drive';q*=0.8}
   if(m==='smash'){hs=15+5*q;top=50}
   else if(m==='slice'){hs=6.2+1.8*q;top=-(120+140*q)}
   else{hs=8.5+3.5*q;top=120+180*q}
   if(S.jay){hs=17;top=290} // heavy topspin keeps the fast ball on the table
-  if(k===0&&S.drag&&!S.jay){
-    const room=S.drag.t>0?420-top:420+top;
-    top+=room*Math.tanh(S.drag.t/room);
-  }
+  if(k===0&&S.drag&&!S.jay)top=brushedTop(m,top,S.drag.t);
   // long rallies slowly speed up, and a fast incoming ball gives some of its pace back
   if(!S.jay)hs=hs*(1+Math.min(S.rally,14)*0.01)+clamp(hv-7,0,6)*0.08*q;
   S.rally++;
   if(k===1)hs*=DIFF().pace;
   if(hand<0&&!S.jay)hs*=0.96;
   if(!S.jay){
-    hs=hs*(1-0.28*strain)+0.35*momentum;
+    const transfer=k===0?1-0.65*strain:1;
+    hs=hs*(1-0.28*strain)+0.35*momentum*transfer;
     top=clamp(top*(1-0.18*strain)-0.07*incTop,-420,420);
   }
-  const side=k===0?320*Math.tanh(((S.drag?.s??sideIn()*230)+hand*25)/320):rnd(-1,1)*DIFF().q*170-hand*25;
+  const side=k===0?320*Math.tanh(((S.drag?.s??sideIn()*230)*(1-0.18*strain)+b.w.y*0.08*strain)/320):rnd(-1,1)*DIFF().q*170-hand*25;
   // Timing and balance contribute independently to placement error.
-  const miss=k===0?clamp((0.88-q)/0.88,0,1):1-q,err=k===0?Math.pow(miss,1.3)*0.24+0.045*strain:Math.pow(miss,1.5)*0.62,tg={x:T.x+gauss()*err,z:T.z+gauss()*err*0.8};
+  const miss=k===0?clamp((0.88-q)/0.88,0,1):1-q;
+  const err=k===0?Math.pow(miss,1.3)*(m==='slice'?0.18:0.22)+0.045*strain:Math.pow(miss,1.5)*0.62;
+  const tg={x:T.x+gauss()*err,z:T.z+gauss()*err*0.8};
   if(k===1&&q<0.22&&Math.random()<0.5)tg.z*=1.4;
   // Compensate before solving, so a partially read spin still clears the net.
   if(k===0&&!S.jay){
@@ -293,7 +355,11 @@ function doHit(k,q,hand,mode,T,tag){
   if(m==='lob'){
     tg.x=clamp(tg.x,-HW+0.08,HW-0.08);tg.z=-sign*clamp(-sign*tg.z,0.5,HL-0.08);
     hs=Math.hypot(tg.x-b.p.x,tg.z-b.p.z)*(1.13+0.05*strain);
-    top=95+(k===0?0.35*(S.drag?.t||0):0);
+    top=95;
+    if(k===0){
+      hs*=1+clamp(momentum,-4,4)*0.018;
+      top=brushedTop(m,top,S.drag?.t||0)*(1-0.18*strain)-0.07*incTop;
+    }
   }
   const sol=solveShot({x:b.p.x,y:b.p.y,z:b.p.z},tg,hs,top,side);
   b.v={...sol.v};b.w={...sol.w};
@@ -347,6 +413,7 @@ function pointTo(w,why,remote){
   if(NET.on&&!remote){if(S.last!==1)return;netSend({t:'point',w,y:/vrnil/.test(why)?6:Math.max(0,WHY.indexOf(why))})}
   if(NET.on&&/vrnil/.test(why))why=w===0?'Prijatelj ni vrnil žogice':'Nisi vrnil žogice';
   if(S.rally>=8)why+=' · izmenjava '+S.rally+' udarcev';
+  P.q=null;
   S.score[w]++;S.phase='point';S.timer=1.6;C.plan=null;marker.visible=false;crowdJ=1;PL[w].hop=1;SFX.point(w===0);fx('fxPoint',w);
   msg(w===0?'Točka zate!':NET.on?'Točka za prijatelja':'Točka za CPU',why,1.5);updScore();
 }
@@ -371,9 +438,9 @@ function resetMatch(){streak=0;wasd=false;S.score=[0,0];S.first=NET.on?NET.first
 
 // Player physics, same rules for both: limited acceleration, harder braking than speeding up, no instant turns.
 const ACC=17,BRAKE=20;
-function accel(p,wx,wz,dt){
+function accel(p,wx,wz,dt,brake=BRAKE){
   const dx=wx-p.vx,dz=wz-p.vz,L=Math.hypot(dx,dz);
-  if(L>1e-6){const a=(wx*p.vx+wz*p.vz<p.vx*p.vx+p.vz*p.vz?BRAKE:ACC)*dt,k=Math.min(1,a/L);p.vx+=dx*k;p.vz+=dz*k}
+  if(L>1e-6){const a=(wx*p.vx+wz*p.vz<p.vx*p.vx+p.vz*p.vz?brake:ACC)*dt,k=Math.min(1,a/L);p.vx+=dx*k;p.vz+=dz*k}
   p.x+=p.vx*dt;p.z+=p.vz*dt;
 }
 // run to a spot and brake in time to stop on it
@@ -385,28 +452,43 @@ function bounds(p,x0,z0,z1){
   const x=clamp(p.x,-x0,x0),z=clamp(p.z,z0,z1);
   if(x!==p.x){p.x=x;p.vx=0}if(z!==p.z){p.z=z;p.vz=0}
 }
+const STOP=44;
+const inputX=()=>(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0);
+const inputZ=()=>(keys.KeyS||keys.ArrowDown?1:0)-(keys.KeyW||keys.ArrowUp?1:0);
+const runSpeed=t=>2.4+(RUN-2.4)*clamp((t-0.18)/0.2,0,1);
+const manualBrake=(ix,iz)=>ix*P.vx+iz*P.vz<=0?STOP:BRAKE;
+function projectMove(axis,t){
+  const ix=inputX(),iz=inputZ(),scale=runSpeed((P.manual||0)+t*0.5)/(Math.hypot(ix,iz)||1);
+  const dx=ix*scale-P.vx,dz=iz*scale-P.vz;
+  const brake=ix||iz?manualBrake(ix,iz):!P.release&&S.assist?BRAKE:STOP;
+  const a=dx*P.vx+dz*P.vz<0?brake:ACC;
+  const ramp=Math.hypot(dx,dz)/a;
+  // Semi-implicit integration moves with the updated velocity each tick.
+  const gain=t>=ramp?t-Math.max(0,ramp-DT)*0.5:0.5*t*(t+DT)/ramp;
+  return axis==='x'?P.vx*t+dx*gain:P.vz*t+dz*gain;
+}
 function movePlayer(dt){
-  const ix=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0),iz=(keys.KeyS||keys.ArrowDown?1:0)-(keys.KeyW||keys.ArrowUp?1:0);
+  const ix=inputX(),iz=inputZ();
   if(ix||iz){
     wasd=true;
     P.manual=(P.manual||0)+dt;
-    P.release=0.13;
+    P.release=0.16;
   }else{
     P.manual=0;
     P.release=Math.max(0,(P.release||0)-dt);
   }
   const srv=(S.phase==='serve'||S.phase==='toss')&&S.server===0;
   if(srv&&S.phase==='toss'){
-    accel(P,0,0,dt);
+    accel(P,0,0,dt,STOP);
   }else if(!ix&&!iz&&!P.release&&S.assist&&S.phase==='rally'){
     // after the shot drift back to the middle, like a real player
     if(S.last===1&&S.pHit)moveTo(P,S.pHit.x-offset(S.pHint),clamp(S.pHit.z+0.42,1.45+ZX,HL+3.6),RUN,dt);
     else if(S.last===0)moveTo(P,P.x*0.35,2.05+ZX,RUN*0.6,dt);
     else accel(P,0,0,dt);
   }else{
-    const speed=2.4+(RUN-2.4)*clamp((P.manual-0.18)/0.2,0,1);
+    const speed=runSpeed(P.manual);
     const scale=speed/(Math.hypot(ix,iz)||1);
-    accel(P,ix*scale,iz*scale,dt);
+    accel(P,ix*scale,iz*scale,dt,manualBrake(ix,iz));
   }
   bounds(P,srv?HW+0.04:2.4+WX,ZX+(srv?1.6:1.45),srv?ZX+1.85:HL+3.6);
 }
@@ -427,9 +509,10 @@ function moveCpu(dt){
 }
 let tickN=0;
 function playerHit(){
-  const b=ball.p,hand=P.hand,lead=S.pHit.t-P.q.at;
+  // Retreat can extend contact after the click. Judge the ring as seen then.
+  const b=ball.p,hand=P.hand,lead=P.q.lead??(S.pHit.t-P.q.at);
   P.hitDone=true;marker.visible=false;P.swingT=0.12;P.hand=hand;
-  if(!inReach(P,b)){streak=0;SFX.whiff();pop('MISS','Prepozno ali predaleč','#ff8a65');return}
+  if(!inReach(P,b)){P.q=null;streak=0;SFX.whiff();pop('MISS','Prepozno ali predaleč','#ff8a65');return}
   const qt=lead>=0.06&&lead<=0.42?1:lead>0.42?clamp(1-(lead-0.42)/0.5,0.35,1):clamp(0.75+lead*4,0.3,1);
   const qx=clamp(1-Math.max(0,Math.abs(b.x-(P.x+offset(hand)))-0.25)/0.8,0.4,1);
   const q=clamp(qt*qx,0.05,1),tag=lead<0.06?'LATE':lead>0.42?'EARLY':'OK';
@@ -459,7 +542,7 @@ function tick(){
   S.rt+=DT;
   if(S.phase==='rally'&&S.last===1&&S.pHit&&!P.hitDone){
     const late=S.rt-S.pHit.t;
-    if(late>=0&&P.q&&canHit(0))playerHit();
+    if(late>=-1e-7&&P.q&&canHit(0))playerHit();
     else if(late>0.15){streak=0;P.hitDone=true;marker.visible=false}
   }
   if(P.swingT>=0){P.swingT+=DT;if(P.swingT>SW)P.swingT=-1}
@@ -484,7 +567,9 @@ function frame(now){
 function advance(now){
   const dt=clamp((now-last)/1000,0,0.05);last=now;time+=dt;
   if(paused&&!NET.on)return 0; // an online match keeps running
-  let sdt=dt;if(hitStop>0){hitStop-=dt;sdt*=0.12}
+  const slow=Math.min(dt,Math.max(0,hitStop));
+  hitStop-=slow;
+  const sdt=dt-0.88*slow;
   acc+=sdt;let n=0;while(acc>=DT&&n<40){keepPrev();tick();acc-=DT;n++}
   smooth(dt);return dt;
 }

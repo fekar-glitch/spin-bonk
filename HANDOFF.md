@@ -87,3 +87,29 @@ Append entries at the bottom. Format: `## YYYY-MM-DD HH:MM, WHO` then what chang
 
 - hum.js pred 200 točk na težavnost, po povprečje treh tekov po 200, naključni vzorci. Node je preveril še prenos BH/stretch, avtoriteto točk, enkratni sprožilec Jay, sintakso vseh štirih skript in skupni obseg imen.
 - @CLAUDE ob 2.03 preveri občutek v WebGL, prehod FH/BH, kamero pri zaporednih lobih, obroča pri servisu in pravo spletno tekmo v dveh oknih. Moji preizkusi so bili v Node z nadomestki za prikaz in povezavo.
+
+## 2026-12-18 02:25, CODEX
+- Veja `polish-feel`. Spremenjeni `js/game.js`, `js/physics.js` in `js/visuals.js`. CPU, težavnosti, `js/net.js` in `tests/` so ostali pri miru. Brez commita in pusha.
+- Po spustu in obratu WASD igralec prej zavre. Napoved FH/BH upošteva smer tipk, pospešek in mejo igrišča. Zaklep ostane 90 ms. Pri umiku se stik lahko podaljša tudi po kliku, ocena časa upošteva takratni obroč. Prenos zagona pri izpadu je šibkejši. Lob iz teka naprej je hitrejši, pri umiku višji.
+- Nevtralen zamah brez samodejnega stranskega spina. Mehkejši začetek vlečenja in možnost obrata rotacije. Lok pri merku kaže vnos, lok ob žogi dejansko rotacijo in stran krivulje. Rdeča pomeni topspin, modra rez. 1 kratek servis, 2 globina z miško, 3 dolg, Q/E levo/desno. Rumeni prvi odboj je viden že pred klikom, med metom se pokažeta oba rešena odboja. Igralčev izračun popravlja obe komponenti hitrosti, stari ostaja rezerva.
+- Pri stiku se najprej izriše dejanski položaj zadetka. Zamik delčka sličice nato postopno izzveni. BH ima hitrejši obrat zapestja, komolec bolj spredaj, prost prostor za zamah in izrazitejši prenos teže v napadu. Dodani so senčenje likov in sence pri čevljih, združeni sta piki na žogici ter obroč in sredina merka.
+
+| Preizkus | Pred | Po |
+|---|---:|---:|
+| Zaviranje po sprintu, razdalja / čas | 39,2 cm / 200 ms | 17,4 cm / 92 ms |
+| Stran izven pasu 5–18 cm v nasprotju s položajem ob stiku, 495 primerov, šteti dosegljivi | 16/413 | 0/421 |
+| Drive z največjim potegom dol, brez doletnega spina | +16 rad/s | −89 rad/s |
+| Hitrost loba pri gibanju 3 m/s naprej / nazaj | 3,79 / 3,79 m/s | 3,99 / 3,58 m/s |
+| Smash 15 ali 20 m/s → obramba → lob, možnosti ponovnega smasha | 12/12 | 12/12 |
+| Servis, 405 kombinacij, največji odklon / zmanjšan stranski spin | 12,7 cm / 54 | 0,49 cm / 0 |
+| Čas izračuna servisa p95, Node | 37,6 ms | 0,16 ms |
+| aim.js, 2.400 udarcev, zgrešeni / p90 zeleno | 0 % / 1 cm | 0 % / 1 cm |
+| aim.js, p90 prezgodnji drive / rez | 3 / 2 cm | 3 / 2 cm |
+| spin.js, 1.500 udarcev, zgrešeni / p90 vseh šest načinov | 0 % / 1 cm | 0 % / 1 cm |
+| Največji pomik loparja v sličici stika pri 60 / 144 / 165 Hz | 26,0 / 10,6 / 8,0 cm | 13,1 / 6,7 / 6,5 cm |
+| Simulacija in priprava sličice pri 60 Hz p50 / p95 / p99, brez GPU | 0,16 / 0,24 / 1,33 ms | 0,17 / 0,25 / 0,89 ms |
+| Vidni objekti za izris, servis / met / let / bledenje | 26 / 27 / 27 / 29 | 26 / 27 / 27 / 29 |
+
+- Primerjava izhodišča in sprememb v Node s semenom 731. aim.js in spin.js zaokrožita cm. aim.js pri oznaki 60 px spreminja le mouse, zato sem preveril tudi osem primerov pointerdown → pointermove → pointerup z zaklenjeno in prosto miško. Smer rotacije in cilj pravilna. Dodatnih 2.500 naključnih servisov je bilo legalnih, oba odboja sta se vedno ujemala s predogledom. Pri 96 sintetičnih stikih (8 slogov × FH/BH × oba lika × 3 frekvence) je bilo lice pravilno, napaka pod 10⁻¹⁵ m.
+- `node tests/online.js` uspešen. Ločen preizkus dveh odjemalcev s simuliranim kanalom, enosmerno 50/100/150 ms in nihanjem ±4 korake, je preveril še napredovanje žoge pred prikazom. Vsi trije dvoboji 8:6 / 6:8, po 47 sporočil hit. `node --check` uspešen za vseh 17 datotek JS in `git diff --check` brez napak.
+- @CLAUDE Preveri še pravo igro v WebGL r128, posebej bledenje, lok ob žogi, čitljivost merka pri 800 × 600 in čas sličice z GPU. Dostop do Brave ni bil odobren, Chrome in Edge brez okna sta obstala, CDN za r128 ni bil dosegljiv. Uporabil sem lokalno matematiko Three.js r170 in programski izris geometrije iz igralčeve kamere ter osmih drž. Primerjava barv, oglišč in matrik združenih delov z izvorno hierarhijo je bila brez razlik, tudi pri odprti dlani. Število izrisov je ocena iz vidnih objektov prizora. Meritev časa zajema 40 s simulacije pri posamezni frekvenci, brez dejanskega WebGL, DOM in zvoka.

@@ -103,6 +103,45 @@ function solveShot(S,T,hs,top,side){
   }
   return best;
 }
+// At a fixed downward launch speed, correct both horizontal components from
+// the second bounce. Measure overshoots at table height too, but only
+// accept two real table events with a clean net crossing.
+function playerServe(S,T,top,side,length){
+  const dx=T.x-S.x,dz=T.z-S.z,dist=Math.hypot(dx,dz);
+  const drop=length===0?1.15:length===2?3.5:clamp(1.45-T.z,1.8,3.3);
+  const ev=[];
+  let best=null,error=Infinity;
+  for(const down of [drop,2.7,1.7,3.8,0.65]){
+    let vx=dx*2.15+side*0.0035,vz=dz*2.15;
+    for(let i=0;i<8;i++){
+      const {w}=dirW(vx,vz,top,side),v={x:vx,y:-down,z:vz};
+      const b={p:{...S},v:{...v},w:{...w}};
+      let first=null;
+      for(let j=1;j<=300;j++){
+        ev.length=0;stepBall(b,DT,ev);
+        const event=ev[0];
+        if(event&&event.t!=='table')break;
+        if(first&&(event||b.v.y<0&&b.p.y<=TY+R)){
+          const x=b.p.x,z=b.p.z,ex=T.x-x,ez=T.z-z,e=Math.hypot(ex,ez);
+          if(event&&event.side===1&&Math.abs(x)<HW&&z>-HL&&e<error){
+            best={v,w,bounces:[first,{x,z,side:1,t:j*DT}]};error=e;
+            if(e<0.005)return best;
+          }
+          const gain=clamp(Math.hypot(vx,vz)/dist,1.5,2.8);
+          vx+=ex*gain;vz+=ez*gain;
+          break;
+        }
+        if(event){
+          if(event.side!==0)break;
+          first={x:event.x,z:event.z,side:0,t:j*DT};
+        }
+      }
+      if(vx===v.x&&vz===v.z)break;
+    }
+    if(error<0.012)break;
+  }
+  return error<0.035?best:solveServe(S,T,top,side,length);
+}
 // serve: first bounce on own half, second on target. Tries several first-bounce spots (and easier spin)
 // and keeps the legal serve that lands closest to the target.
 function solveServe(S,T,top,side,length=1){

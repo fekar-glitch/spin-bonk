@@ -278,7 +278,10 @@ for(const material of [neon,lm,legM]){
 
 // ball, shadow, trail, reticle, landing marker
 const ballM=mk(new THREE.SphereGeometry(0.028,18,14),std(0xfff4e6,{emissive:0xffcf8a,emissiveIntensity:0.35,roughness:0.35}),0,TY+0.4,0);
-mk(new THREE.SphereGeometry(0.009,8,6),bas(0xff2d55),0.025,0,0,ballM);mk(new THREE.SphereGeometry(0.009,8,6),bas(0xff2d55),-0.025,0,0,ballM);
+const ballDots=new THREE.InstancedMesh(new THREE.SphereGeometry(0.009,8,6),bas(0xff2d55),2);
+ballDots.setMatrixAt(0,tmpM.makeTranslation(0.025,0,0));
+ballDots.setMatrixAt(1,tmpM.makeTranslation(-0.025,0,0));
+ballDots.frustumCulled=false;ballM.add(ballDots);
 const shadow=mk(new THREE.CircleGeometry(0.045,20),bas(0x000000,{transparent:true,opacity:0.55,depthWrite:false}),0,0,0);shadow.rotation.x=-Math.PI/2;
 // Bake light falloff once, keeping the glow below gameplay overlays.
 function arenaCanvas(w,h,paint){
@@ -296,6 +299,20 @@ function lightMap(stops){
 }
 function additiveMap(map,opacity){
   return {map,opacity,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending};
+}
+// Soft contact at each planted shoe, also outside the overhead light.
+const footShade=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),
+  bas(0x020514,{map:lightMap([[0,1],[0.45,0.64],[1,0]]),transparent:true,opacity:0.62,depthWrite:false}),4);
+footShade.frustumCulled=false;scene.add(footShade);
+function groundFeet(){
+  let i=0;
+  for(const p of PL)for(const leg of p.guy.legs){
+    tv.setFromMatrixPosition(leg.shoe.matrixWorld);
+    const weight=clamp(1.15-tv.y*3,0.12,1);
+    tmpM.makeRotationY(leg.yaw).scale(ax.set(0.25*weight,1,0.39*weight));
+    footShade.setMatrixAt(i++,tmpM.setPosition(tv.x,0.002,tv.z));
+  }
+  footShade.instanceMatrix.needsUpdate=true;
 }
 const rimMap=arenaCanvas(512,1024,(ctx,w,h)=>{
   const x=w*0.15/(HW+0.30),z=h*0.15/(HL+0.30);
@@ -338,6 +355,24 @@ const ballLocator=new THREE.Sprite(new THREE.SpriteMaterial({
   }),depthFunc:THREE.GreaterDepth,depthWrite:false,opacity:0.94
 }));
 ballLocator.scale.setScalar(0.056);ballLocator.renderOrder=14;scene.add(ballLocator);
+// A short, camera-facing arc stays readable even when rotation is faster
+// than the refresh rate. Tilt it towards the actual lateral curve.
+const spinArc=new THREE.RingGeometry(0.039,0.049,24,1,Math.PI*0.22,Math.PI*0.56);
+const spinMark=mk(spinArc,bas(0xffffff,{transparent:true,depthWrite:false,depthTest:false}),0,0,0);
+spinMark.renderOrder=13;
+const brushMark=mk(spinArc,bas(0xffffff,{transparent:true,depthWrite:false,depthTest:false}),0,0,0);
+brushMark.renderOrder=10;
+function showSpin(mark,position,top,side,scale){
+  const strength=Math.hypot(top,side);
+  mark.visible=strength>30;
+  if(!mark.visible)return;
+  mark.position.copy(position);
+  mark.quaternion.copy(cam.quaternion);
+  mark.rotateZ(Math.atan2(-side,top));
+  mark.scale.setScalar(scale*(0.95+0.32*clamp(strength/420,0,1)));
+  mark.material.color.set(top>60?0xff6548:top<-60?0x59caff:0xffe14d);
+  mark.material.opacity=clamp(0.25+strength/420,0,0.96);
+}
 
 const TN=56,th=[];
 const trailMap=lightMap([[0,1],[0.19,0.85],[0.28,0.30],[0.48,0.11],[0.8,0.02],[1,0]]);
@@ -358,9 +393,12 @@ const reticle=new THREE.Group();scene.add(reticle);
 const serveRings=[0,1].map(i=>mk(new THREE.RingGeometry(0.048,0.065,32),
   new THREE.MeshBasicMaterial({color:i?0x5cf2a6:0xffe14d}),0,0,0,scene));
 for(const ring of serveRings)ring.rotation.x=-Math.PI/2;
-const retM=bas(0xffffff,{transparent:true,opacity:0.9,depthWrite:false});
-mk(new THREE.RingGeometry(0.06,0.08,36),retM,0,0,0,reticle).rotation.x=-Math.PI/2;
-mk(new THREE.CircleGeometry(0.015,12),retM,0,0,0,reticle).rotation.x=-Math.PI/2;
+const retM=bas(0xffffff,{transparent:true,opacity:0.9,depthWrite:false,map:arenaCanvas(128,128,ctx=>{
+  ctx.fillStyle=ctx.strokeStyle='white';ctx.lineWidth=15;
+  ctx.beginPath();ctx.arc(64,64,52.5,0,Math.PI*2);ctx.stroke();
+  ctx.beginPath();ctx.arc(64,64,11.25,0,Math.PI*2);ctx.fill();
+})});
+mk(new THREE.PlaneGeometry(0.171,0.171),retM,0,0,0,reticle).rotation.x=-Math.PI/2;
 const marker=mk(new THREE.RingGeometry(0.045,0.065,28),bas(0xffe14d,{transparent:true,opacity:0.85,depthWrite:false}),0,TY+0.003,0);marker.rotation.x=-Math.PI/2;marker.visible=false;
 
 /* Each moving part uses one vertex-colored mesh and, where needed, one hull.
@@ -456,7 +494,10 @@ function athletePart(gy,parent,parts,hullWidth=0){
       p.push(pos.getX(i),pos.getY(i),pos.getZ(i));
       n.push(norm.getX(i),norm.getY(i),norm.getZ(i));
       color.set(perRing?paint[Math.floor(i/perRing)][4]:paint);
-      c.push(color.r,color.g,color.b);
+      // Bake a soft highlight into the rounded profiles without adding
+      // lights or a per-frame normal palette for the moving limbs.
+      const tone=Math.min(1,0.93+0.12*norm.getY(i)-0.055*norm.getX(i));
+      c.push(color.r*tone,color.g*tone,color.b*(0.2+0.8*tone));
     }
     if(geo!==indexed)geo.dispose();
     indexed.dispose();
@@ -1069,10 +1110,11 @@ function animateGuy(p,index,dt){
     gy.serveTop=clamp((ball.w.x*ball.v.z-ball.w.z*ball.v.x)/(260*Math.hypot(ball.v.x,ball.v.z)||1),-1,1);
     gy.serveSide=clamp(ball.w.y/260,-1,1);
   }
-  const preview=service?(slice?-170:gy.shotMode==='smash'?135:90)/260:
-    slice?-1:smash?0.19:style==='lob'?0.36:1;
-  const top=spring(sp.top,afterContact?(service?gy.serveTop:p.spinT)??preview:
-    clamp(preview-(queued?dragAmt(p.q.dy)*(style==='lob'?105:300)/260:0),-1,1),66,dt);
+  const preview=service?(slice?-170:gy.shotMode==='smash'?135:90):
+    slice?-260:smash?50:style==='lob'?95:300;
+  const brushed=queued?brushedTop(gy.shotMode,preview,-dragAmt(p.q.dy)*300):preview;
+  const top=spring(sp.top,afterContact?(service?gy.serveTop:p.spinT):
+    clamp(brushed/260,-1,1),66,dt);
   const sideSpin=spring(sp.side,afterContact?(service?gy.serveSide:p.spinS)??0:
     toss?S.serveSpin/260:queued?clamp(brushSide(p.q)/260,-1,1):0,66,dt);
   const launch=player?1:poseEase(recovery/0.30);
@@ -1083,7 +1125,8 @@ function animateGuy(p,index,dt){
     +reach*strike*(1-air)-hand*wide*load*0.74+back*finish*0.38*power,-1,1),54,dt);
   // Local -X is the racket side. Push off that leg towards the staggered front foot.
   const drive=(1-back)*(1-compact)*(1-overhead)*poseEase((top+0.36)/0.65)*power*(1-lob);
-  const transfer=drive*Math.max(0,pelvis)+back*power*0.62*Math.max(0,elbow);
+  const attack=back*(1-guard)*(1-wide)*(1-low)*(1-lob)*(1-chop)*(1-compact);
+  const transfer=drive*Math.max(0,pelvis)+attack*power*(0.62+0.26*poseEase(gy.runZ/2))*Math.max(0,elbow);
   const depth=0.018+0.082*transfer+0.065*wide*strike-guard*finish*0.06;
   const breath=Math.sin(time*5.2+index)*0.014*(1-run);
   const bob=Math.cos(gy.stride*athleteTau*2)*0.016*run;
@@ -1116,9 +1159,9 @@ function animateGuy(p,index,dt){
   // Anchor the backswing beside the knee or in front of the abdomen.
   const tuck=back*(1-compact)*(1-overhead);
   const set=poseEase(wind)*Math.max(drive+tuck,lob,chop);
-  const setX=gy.torso.position.x-0.47+0.66*back+0.10*tuck;
+  const setX=gy.torso.position.x-0.47+0.66*back+0.10*tuck+0.075*attack;
   const setY=hipY-0.18+0.44*back+chop*(0.68-0.33*back)-lob*back*0.32;
-  const setZ=0.025+0.39*back;
+  const setZ=0.025+0.39*back-0.10*attack;
   const across=(0.32-contactX)*(1-back)-(0.29+0.10*transfer)*back;
   const highFinish=drive*finish;
   const targetX=idleX+(contactX-idleX)*strike;
@@ -1157,7 +1200,7 @@ function animateGuy(p,index,dt){
       -wrist*(0.26*top+0.24*compact+0.12*sideSpin)
   );
   // Roll around the handle, keeping the grip fixed and presenting black rubber on BH.
-  const grip=spring(sp.grip,forehand?0:Math.PI,23,dt);
+  const grip=spring(sp.grip,forehand?0:Math.PI,36,dt);
   paddleGoal.setFromEuler(paddleEuler).multiply(poseNeck.setFromAxisAngle(jointUp,grip));
   gy.arm.quaternion.rotateTowards(paddleGoal,15*dt);
 
@@ -1179,9 +1222,11 @@ function animateGuy(p,index,dt){
       limb.hand.position.copy(gy.arm.position).add(paddleOffset);
       limb.hand.quaternion.copy(gy.arm.quaternion);
     }else{
-      limb.hand.position.set(0.285+strike*0.09-air*0.18+shoulder*0.14-0.22*drive*wind,
-        hipY+0.29+cheer*0.58+strike*0.12-gy.droop*0.29+gy.palmLift*0.22+wind*overhead*0.14,
-        0.47+step*run*0.075-shoulder*0.14-cheer*0.20);
+      // Clear space across the chest for BH, tuck the spare arm on a block.
+      const clear=back*strike*(1-compact);
+      limb.hand.position.set(0.285+strike*0.09-air*0.18+shoulder*0.14-0.22*drive*wind+clear*0.10,
+        hipY+0.29+cheer*0.58+strike*0.12-gy.droop*0.29+gy.palmLift*0.22+wind*overhead*0.14-clear*(0.08+0.10*guard),
+        0.47+step*run*0.075-shoulder*0.14-cheer*0.20-clear*0.22);
       poseTarget.set((b.x-px)*dir,b.y-hop-0.047,(b.z-pz)*dir);
       if(toss)poseTarget.y=Math.min(poseTarget.y,TY+0.28);
       gy.fingers.visible=servePalm>0.01;gy.fingers.scale.y=servePalm;
@@ -1194,7 +1239,7 @@ function animateGuy(p,index,dt){
     limb.wrist.copy(limb.hand.position);
     athleteIK(limb.shoulder,limb.wrist,limb.elbow,0.257,0.235,
       side*(i===0?bend:0.68),i===0?-0.86+back*strike*0.67+wind*overhead*1.04:-0.86+cheer*0.48,
-      i===0?0.12+back*strike*0.48+elbow*0.20:0.12-recoil*0.18);
+      i===0?0.12+back*strike*0.48+attack*wind*0.55+elbow*0.20:0.12-recoil*0.18);
     // Near a folded arm the projected bend hint can reverse in a frame.
     // Filter only the intermediate joint, leaving the grip and hit exact.
     if(i===0)limb.elbow.set(spring(sp.elbowX,limb.elbow.x,74,dt),
@@ -1255,6 +1300,8 @@ function updateFlight(b,dt){
     trail.instanceColor.needsUpdate=true;
   }
   const tp=(w.x*v.z-w.z*v.x)/(Math.hypot(v.x,v.z)||1);
+  if(S.phase==='rally'&&!jay)showSpin(spinMark,ballM.position,tp,w.y*Math.sign(v.z),1);
+  else spinMark.visible=false;
   trail.material.color.set(jay?0xffffff:tp>60?0xff5a3c:tp<-60?0x4fb8ff:0xffffff);
   trail.material.opacity=0.62+fast*0.13+(jay?0.10:0);
   const length=50+6*fast;
@@ -1333,21 +1380,31 @@ function render(dt){
   updateAthleteBatches(playerGuy,playerGuy.coverage.value);
   C.guy.g.updateMatrixWorld(true);
   updateAthleteBatches(C.guy,1);
+  groundFeet();
   // reticle + mode
-  const mode=S.phase==='toss'?S.serveMode:P.q?.mode||curMode(),live=S.phase!=='menu'&&S.phase!=='over';
+  const ready=S.phase==='rally'&&S.last===1&&S.pHit&&!P.hitDone;
+  const mode=S.phase==='toss'?S.serveMode:playableMode(P.q?.mode||curMode(),ready?S.pHit:null);
+  const live=S.phase!=='menu'&&S.phase!=='over';
+  const serving=S.phase==='serve'&&S.server===0;
   const preview=S.phase==='toss'&&S.server===0&&S.preview;
   for(let i=0;i<2;i++){
-    const ring=serveRings[i],bounce=preview&&preview.bounces[i];
+    const ring=serveRings[i],bounce=serving&&i===0?firstBounce(mode):preview&&preview.bounces[i];
     ring.visible=!!bounce;
     if(bounce)ring.position.set(bounce.x,TY+0.005,bounce.z);
   }
   reticle.visible=live&&!preview;
   reticle.position.set(aim.x,TY+0.004,S.phase==='serve'&&S.server===0?serveZ():aim.z);
   const rs=1+Math.sin(time*6)*0.08;reticle.scale.set(rs,rs,rs);retM.color.set(MODECOL[mode]);
-  const ready=S.phase==='rally'&&S.last===1&&S.pHit&&!P.hitDone;
-  const spin=Math.sign(preview?preview.w.y:brushSide(P.q));
+  const side=preview?preview.w.y:brushSide(P.q);
+  const drag=ready&&P.q?-dragAmt(P.q.dy)*300:0;
+  if(reticle.visible&&(ready||serving)){
+    showSpin(brushMark,reticle.position,drag,-side,2.1);
+    brushMark.position.y+=0.012;
+  }else brushMark.visible=false;
+  const spin=Math.sign(side);
   const labels=ready&&!P.q&&S.pHit.y>TY+0.42&&mode==='drive'?smashHints:modeLabels[mode];
-  const label=labels[(ready?(S.pHint>0?6:3):0)+1+spin];
+  let label=labels[(ready?(S.pHint>0?6:3):0)+1+spin];
+  if(Math.abs(drag)>10)label+=(drag>0?' ↑ ':' ↓ ')+'▮'.repeat(Math.ceil(Math.abs(drag)/100));
   if(label!==shownMode){$('md').textContent=label;shownMode=label}
   updateCrowd(dt);
   if(msgT>0){msgT-=dt;if(msgT<=0)$('msg').style.opacity=0}
