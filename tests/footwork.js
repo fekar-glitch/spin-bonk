@@ -39,14 +39,14 @@ for(const [stroke,ms] of [['block',120],['loop',210],['smash',300]]){
   while(p.swingT>=0&&i<100){i++;sim.tick()}
   assert.ok(Math.abs(i*sim.DT-p.recovery)<=sim.DT+1e-8);
 }
-function quality(x,vz,lead){
+function quality(x,vz,lead,family='drive',depth=0){
   const sim=setup(),p=sim.P;
   sim.NET.on=true;
   let hit;
   sim.NET.conn={open:true,send:m=>{if(m.t==='hit')hit=m}};
-  Object.assign(p,{x,z:2.56,vz,hand:1,q:{at:0,lead,mode:'drive',x:0,z:-1.5}});
+  Object.assign(p,{x,z:2.56+depth,vz,hand:1,q:{at:0,lead,family,x:0,z:-1.5}});
   sim.S.pHit={t:0.25};
-  Object.assign(sim.ball,{p:{x:0,y:1.15,z:2.18},v:{x:0,y:0,z:6}});
+  Object.assign(sim.ball,{p:{x:0,y:1.15,z:2.18+depth},v:{x:0,y:0,z:6}});
   sim.playerHit();
   return hit;
 }
@@ -57,5 +57,6 @@ assert.ok(wide.q<0.65&&late.q<0.65&&back.q<0.9);
 assert.ok(Math.abs(both.q-wide.q*late.q)<1e-8);
 assert.equal(back.variant,'back');assert.equal(forward.variant,'forward');
 assert.ok(forward.b[5]>back.b[5]);
-assert.equal(back.m,'fish');
+assert.equal(back.m,'drive');
+assert.equal(quality(-0.42,3,0.2,'guard',1).m,'fish');
 console.log('recovery, body x timing, momentum, balance ok');

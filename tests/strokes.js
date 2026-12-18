@@ -14,15 +14,15 @@ function launch(g,mode,z,y,pace,inc=0,lift=0,hand=1,target=-1.52){
   return {stroke:p.shot.style,speed,spin,flight};
 }
 const cases={
-  push:['slice',1.67,1.04,5],
-  block:['drive',1.85,1.09,10,205],
+  push:['cut',1.67,1.04,5],
+  block:['guard',1.85,1.09,10,205],
   drive:['drive',2.2,1.16,6],
-  flick:['drive',1.5,1.14,5],
-  loop:['drive',2.32,1.21,6,0,0.6],
-  'counter-loop':['drive',2.65,1.22,8,325,0.45],
+  flick:['top',1.5,1.14,5],
+  loop:['top',2.32,1.21,6,0,0.6],
+  'counter-loop':['top',2.65,1.22,8,325,0.45],
   smash:['smash',2.2,1.53,5],
-  chop:['slice',3.65,1.26,7],
-  fish:['drive',3.85,1.25,8],
+  chop:['cut',3.65,1.26,7],
+  fish:['guard',3.85,1.25,8],
   lob:['lob',4,1.08,8]
 };
 const g=client(119);
@@ -47,9 +47,9 @@ function legal(...args){
 assert.ok(!legal('smash',2,1.02,6));
 assert.ok(!legal('smash',2,1.55,6,-300));
 assert.ok(!legal('drive',2,1.10,6,-260));
-assert.ok(legal('drive',2,1.10,6,-260,0.67));
-assert.ok(!legal('drive',1.8,1.15,10,440));
-assert.ok(legal('drive',1.8,1.15,10,440,-0.6));
-assert.ok(!legal('drive',2.4,1.15,9,440,1));
-assert.ok(legal('drive',2.4,1.15,9,440,0.5));
+assert.ok(legal('top',2,1.10,6,-260,0.67));
+assert.ok(!legal('guard',1.8,1.15,10,440));
+assert.ok(legal('guard',1.8,1.15,10,440,-0.6));
+assert.ok(!legal('top',2.4,1.15,9,440,1));
+assert.ok(legal('top',2.4,1.15,9,440,0.5));
 console.log('low smash, heavy cut, open block, counter-loop read ok');

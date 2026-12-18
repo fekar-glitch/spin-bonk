@@ -3,17 +3,22 @@
 // Authority: the client the ball is flying TO rules that flight (hit or point). The other side waits for its message, so scores cannot diverge.
 // Latency: after my hit the ball flies slightly slower on my screen (NET.rate), so the friend's answer arrives when the ball reaches them.
 const NET={on:false,host:false,rate:1,acc:0,rtt:0.06,conn:null,peer:null,first:0,want:false,theirs:false,seen:0,pos:{x:0,z:0,vx:0,vz:0,at:0}};
-const NETV=3,NETID='spinbonk-v1-',NETABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const NETV=4,NETID='spinbonk-v1-',NETABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const WHY=['','V mrežo','Servis mora najprej odskočiti na svoji strani','Napaka pri servisu','Odboj na lastni strani','Žogica je šla ven','vrnil'];
 const nnum=(v,m)=>typeof v==='number'&&isFinite(v)?clamp(v,-m,m):0;
 const nmode=m=>m==='slice'||m==='smash'?m:'drive';
 
 const strokeName=m=>typeof m==='string'&&Object.prototype.hasOwnProperty.call(STROKES,m);
+// Only accept a family together with one of its legal animations.
+const strokeFamilies={drive:'drive',loop:'top','counter-loop':'top',flick:'top',
+  push:'cut',chop:'cut',block:'guard',fish:'guard',lob:'lob',smash:'smash'};
 const variants=new Set(['set','forward','back','defensive','emergency']);
 function netSend(o){const c=NET.conn;if(c&&c.open)try{c.send(o)}catch(e){}}
 function netHit(mode,q,hand,serve){
   const{p,v,w}=ball;
-  netSend({t:'hit',b:[-p.x,p.y,-p.z,-v.x,v.y,-v.z,-w.x,w.y,-w.z],m:mode,q,h:hand,rt:serve?undefined:P.shot?.t,style:serve?undefined:P.shot?.style,variant:serve?undefined:P.shot?.variant,s:serve?1:0,j:S.jay?1:0});
+  // Echo this flight number in prep only. A hit never depends on a reply.
+  NET.flight=(NET.flight||0)+1;
+  netSend({t:'hit',flight:NET.flight,b:[-p.x,p.y,-p.z,-v.x,v.y,-v.z,-w.x,w.y,-w.z],m:mode,q,h:hand,rt:serve?undefined:P.shot?.t,style:serve?undefined:P.shot?.style,variant:serve?undefined:P.shot?.variant,s:serve?1:0,j:S.jay?1:0});
 }
 // Preparation is visual only. It arrives the same one-way delay before
 // the authoritative hit as it was sent. Refresh once at the hand lock.
@@ -21,15 +26,15 @@ function netPrepare(h){
   const q=P.q,left=h.t-S.rt;
   if(left>TELEGRAPH||left<0)return;
   const stage=left<=0.09?2:1;
-  if(q.sent===stage&&q.style===P.stroke)return;
-  q.sent=stage;q.style=P.stroke;
-  netSend({t:'prep',m:P.stroke,h:P.hand,variant:P.variant,left,x:-h.x,y:h.y,z:-h.z});
+  if((q.sent||0)>=stage&&q.sentFamily===P.family)return;
+  q.sent=stage;q.sentFamily=P.family;q.seq=(q.seq||0)+1;
+  netSend({t:'prep',family:P.family,flight:NET.incoming,seq:q.seq,m:P.stroke,h:P.hand,variant:P.variant,left,x:-h.x,y:h.y,z:-h.z});
 }
 // my shot is in the air: guess where the friend hits it (for the animation) and how much to slow the ball down
 function netFlight(){
   // Serves are shown from the toss, never fast-forwarded by the receiver.
   const r=predict(1,0.17),lag=clamp(NET.rtt-(S.serving?0:netAhead()),0,0.35);
-  NET.acc=0;C.plan=null;C.mode=C.stroke='drive';C.variant='set';
+  NET.acc=0;C.plan=null;C.family=C.mode=C.stroke='drive';C.variant='set';
   // no clear hitting point yet (wide or odd ball): still slow down as for an average flight, the friend may reach it anyway
   if(!r){NET.rate=clamp(0.6/(0.6+lag),0.55,1);return}
   const T=r.hit.t;
@@ -75,6 +80,10 @@ const netMsgs={
   },
   prep(m){
     if(S.phase!=='rally'||S.last!==0||!C.plan||!strokeName(m.m))return;
+    const seq=nnum(m.seq,1e6);
+    if(!NET.flight||m.flight!==NET.flight||!Number.isInteger(seq)||seq<=(C.plan.seq||0)||
+       m.family!==strokeFamilies[m.m])return;
+    C.plan.seq=seq;C.family=m.family;
     C.stroke=m.m;C.hand=m.h===-1?-1:1;
     C.variant=variants.has(m.variant)?m.variant:'set';
     const h=C.plan;
@@ -93,6 +102,7 @@ const netMsgs={
   hit(m){
     const serve=!!m.s,ok=serve?(S.phase==='toss'&&S.server===1):(S.phase==='rally'&&S.last===0);
     if(!ok||!Array.isArray(m.b)||m.b.length!==9)return;
+    NET.incoming=Number.isSafeInteger(m.flight)&&m.flight>0?m.flight:0;
     const b=m.b,q=clamp(nnum(m.q,1),0,1),mode=serve?nmode(m.m):strokeName(m.m)?m.m:'drive';
     const r0={...ballR};
     ball.p={x:nnum(b[0],6),y:nnum(b[1],5),z:nnum(b[2],7)};ball.v={x:nnum(b[3],40),y:nnum(b[4],40),z:nnum(b[5],40)};ball.w={x:nnum(b[6],900),y:nnum(b[7],900),z:nnum(b[8],900)};
@@ -105,7 +115,7 @@ const netMsgs={
     th.length=0; // the new correction must never displace the old flight's trail
     S.phase='rally';S.last=1;S.serving=serve;S.jay=!serve&&!!m.j;if(!serve)S.rally++;S.own=false;S.recv=false;S.netHit=false;S.stall=0;
     C.plan=null;C.hitDone=true;C.hand=m.h===-1?-1:1;C.swingT=0.12;C.sq=1;
-    C.mode=mode;
+    C.family=serve?mode:strokeFamilies[mode];C.mode=mode;
     if(!serve)beginRecovery(C,mode);
     C.stroke=mode;C.variant=variants.has(m.variant)?m.variant:'set';
     C.shot=!serve&&strokeName(m.style)

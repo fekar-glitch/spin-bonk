@@ -100,11 +100,19 @@ function trackMouse(e){
 }
 addEventListener('pointermove',e=>{
   if(paused||!playing())return;
+  const samples=P.q?.held&&e.getCoalescedEvents?.();
+  if(samples?.length){
+    for(const sample of samples)brushMove(sample);
+    return;
+  }
+  brushMove(e);
+});
+function brushMove(e){
   // Brushing the ball must not displace the virtual aim for the next shot.
   if(locked()&&P.q?.held){sampleBrush(P.q,e.movementX,e.movementY,e.timeStamp);return}
   const ox=mouse.x,oy=mouse.y;trackMouse(e);
   if(P.q?.held)sampleBrush(P.q,mouse.x-ox,mouse.y-oy,e.timeStamp);
-});
+}
 for(const n of['pointerup','pointercancel'])addEventListener(n,()=>{if(P.q)P.q.held=false});
 function updAim(){
   cv.style.cursor=playing()?'none':'';
@@ -112,46 +120,52 @@ function updAim(){
   const k=(HW-0.08)/(AIMPX*innerHeight);
   aim.x=clamp((mouse.x-innerWidth/2)*k,-HW+0.08,HW-0.08);aim.z=clamp(-0.72-ZX/2+(mouse.y-innerHeight/2)*k,-HL+0.08,-0.15);
 }
-// Peak vector, not two unrelated per-axis peaks. Keep 60 ms of pointer
-// history, with a 40 ms floor so event coalescing cannot manufacture speed.
-const brushTrace=new Float64Array(128*3);
-let brushStart=0,brushEnd=0;
-function startBrush(stamp){
-  brushStart=brushEnd=0;
-  brushTrace[0]=stamp??performance.now();brushTrace[1]=brushTrace[2]=0;
-}
+// The first delta has no observable start time. Infer one event interval
+// from the moving samples only. A single coalesced event gets a 45 ms
+// stroke, independent of how long the button was held before moving.
+const smoothBrush=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
 function sampleBrush(q,dx,dy,stamp){
+  dx=dx||0;dy=dy||0;
+  if(!q.held||!dx&&!dy)return;
   const now=stamp??performance.now();
-  q.dx+=dx;q.dy+=dy;
-  while(brushStart<brushEnd&&brushTrace[((brushStart+1)%128)*3]<=now-60)brushStart++;
-  const i=brushStart%128*3;
-  const x=q.dx-brushTrace[i+1],y=q.dy-brushTrace[i+2],len=Math.hypot(x,y);
-  const interval=now-brushTrace[i];
-  const velocity=Math.max(0,len-DRAGDEAD)/Math.max(40,interval);
-  if(velocity>(q.peak||0)){
-    q.peak=velocity;
-    const u=clamp(velocity/1.65,0,1),gain=u*u*(3-2*u)/len;
-    q.lift=-y*gain;q.curve=-x*gain;
+  let a=q.segment;
+  // Measure a reversal from the turning point. Ignore tremor until the
+  // new direction clears the wider threshold, even if it is slower.
+  if(!a||now-a.last>65||dy*a.y<0&&Math.abs(a.y)>4||
+      dx*a.x<0&&Math.abs(a.x)>4&&Math.abs(a.x)>Math.abs(a.y)){
+    a=q.segment={x:0,y:0,first:now,n:0};
   }
-  if(brushEnd-brushStart>=127)brushStart++;
-  const j=++brushEnd%128*3;
-  brushTrace[j]=now;brushTrace[j+1]=q.dx;brushTrace[j+2]=q.dy;
+  a.x+=dx;a.y+=dy;a.last=now;a.n++;
+  const dir=-Math.sign(a.y),vertical=Math.abs(a.y);
+  const reverse=dir*(q.dir||0)<0;
+  const threshold=reverse?30:22;
+  if(vertical>=threshold){
+    q.dir=dir;
+    if(q.mode==='drive')q.family=dir>0?'top':'cut';
+  }else if(reverse||q.dir&&vertical<22&&Math.abs(a.x)<22)return;
+  const length=Math.hypot(a.x,a.y);
+  const ms=a.n===1?45:Math.max(40,(now-a.first)*a.n/(a.n-1));
+  const strength=smoothBrush((length/ms-DRAGDEAD/Math.min(ms,60))/1.65);
+  q.lift=-a.y*strength/(length||1);
+  q.curve=-a.x*strength/(length||1);
+  // A short opening starts with drive physics. A long but slow drag
+  // also stays light. Neither the name change nor a pause charges power.
+  q.blend=smoothBrush((vertical-22)/38)*smoothBrush((Math.abs(q.lift)-0.16)/0.39);
 }
 const sideIn=()=>(keys.KeyQ?1:0)-(keys.KeyE?1:0);
 const brushSide=q=>(q?.side??sideIn())*230+(q?.curve||0)*360;
 function brushedTop(mode,base,drag){
   if(mode==='lob')return base+0.35*drag;
-  // Brushing against the stroke can reverse it. In the natural direction
-  // leave a soft stop at the rubber's spin limit.
+  if(mode==='push'||mode==='chop')drag=-Math.abs(drag);
   const peak=STROKES[mode].peak*turn;
-  const room=Math.max(1,(drag*peak>0?Math.abs(peak):550)-Math.sign(drag)*base);
-  const gain=mode==='loop'||mode==='counter-loop'?0.55:
-    mode==='drive'&&drag<0?1.45:mode==='push'&&drag>0?1.3:1;
+  const room=Math.max(1,(drag*peak>0?Math.abs(peak):SPIN_LIMIT)-Math.sign(drag)*base);
+  const gain=mode==='loop'||mode==='counter-loop'?0.60:
+    mode==='drive'&&drag<0?1.45:1;
   return base+room*Math.tanh(gain*drag/room);
 }
 function curMode(e){
   if(S.phase==='rally'&&keys.KeyF)return 'lob';
-  if(e?.shiftKey||keys.ShiftLeft||keys.ShiftRight)return 'slice';
+  if(e?.shiftKey||keys.ShiftLeft||keys.ShiftRight)return S.phase==='rally'&&S.last===1&&S.pHit&&!P.hitDone?'guard':'slice';
   if(e?.altKey||keys.AltLeft||keys.AltRight||keys.Space)return 'smash';
   return 'drive';
 }
@@ -162,8 +176,9 @@ cv.addEventListener('pointerdown',e=>{
   if(S.phase==='rally'&&S.last===1&&!P.hitDone&&!P.q&&S.pHit){
     if(!locked())trackMouse(e);
     updAim();
-    P.q={at:S.rt,lead:S.pHit.t-S.rt,mode,side:sideIn(),x:aim.x,z:aim.z,dx:0,dy:0,held:true,peak:0,lift:0,curve:0};
-    startBrush(e.timeStamp);
+    if(e.button===2)mode='cut';
+    P.q={family:mode,dir:0,blend:0,at:S.rt,lead:S.pHit.t-S.rt,mode,side:sideIn(),x:aim.x,z:aim.z,held:true,lift:0,curve:0};
+    prepareStroke(P,S.pHit);
   }
 });
 
@@ -174,6 +189,10 @@ function snd(f,d,type,vol,f2){if(!AC)return;const t=AC.currentTime,o=AC.createOs
 const SFX={
   table:v=>snd(1500+rnd(-80,80),0.06,'triangle',Math.min(0.3,0.08+v*0.03),800),
   paddle:(v=9)=>{const k=clamp(v/9,0.6,1.5);snd(520*k,0.08,'square',0.09*k,260);snd(1200*k,0.03,'triangle',0.12*k)},
+  clean:m=>{
+    const f=m==='smash'?760:m==='chop'?1850:m==='counter-loop'?2250:m==='loop'?1560:0;
+    if(f)snd(f,0.065,'triangle',0.085,m==='chop'?790:f*1.35);
+  },
   smash:()=>{snd(180,0.3,'sawtooth',0.18,50);snd(900,0.08,'square',0.1,300)},
   net:()=>snd(140,0.25,'sine',0.3,70),cord:()=>snd(320,0.4,'sine',0.25,1100),
   floor:()=>snd(700,0.08,'triangle',0.12,350),whiff:()=>snd(300,0.15,'sine',0.05,120),
@@ -270,8 +289,8 @@ function strikeServe(){
 }
 function recordSpin(p){
   const {w,v}=ball,hv=Math.hypot(v.x,v.z)||1;
-  p.spinT=clamp((w.x*v.z-w.z*v.x)/hv/500,-1,1);
-  p.spinS=clamp(w.y/350,-1,1);
+  p.spinT=clamp((w.x*v.z-w.z*v.x)/hv/SPIN_LIMIT,-1,1);
+  p.spinS=clamp(w.y/SPIN_LIMIT,-1,1);
 }
 // Only one incoming flight at a time. Cache every legal tick, including the
 // bounce itself. A post-bounce topspin kick can pass the bat in < 100 ms.
@@ -376,10 +395,13 @@ function planCpu(){
   const cut=pressure&&!counter&&Math.abs(h.z)>HL+1.12&&Math.random()<0.27;
   const rushed=S.rally>0&&h.pace>6&&Math.random()<(1-D.q)*0.22;
   const lift=h.top<-60||Math.random()<(h.top>235?0.34+D.read*0.58:0.16);
-  C.mode=cut?'slice':pressure&&!counter||rushed?'lob':
+  const depth=Math.abs(h.z)+0.3-HL;
+  C.mode=cut?'cut':pressure&&!counter||rushed?'lob':
     h.y>TY+0.46&&h.top>-135&&Math.random()<0.68?'smash':
-    !counter&&Math.random()<(h.top<-60?0.57:0.19)?'slice':'drive';
-  C.lift=C.mode!=='drive'?0:lift?0.45+D.q*0.35:h.top>280?-0.58*D.read:0;
+    !counter&&Math.random()<(h.top<-60?0.57:0.19)?'cut':
+    lift||Math.abs(h.z)<HL-0.09?'top':
+    h.pace>7.5||h.top>285||depth>=2?'guard':'drive';
+  C.lift=C.mode==='top'?0.45+D.q*0.35:C.mode==='guard'&&h.top>280?-0.58*D.read:0;
   C.hitDone=false;prepareStroke(C,h);
 }
 function afterHit(k){
@@ -399,25 +421,20 @@ function afterHit(k){
 const canHit=k=>S.phase==='rally'&&S.last===1-k&&S.recv&&!S.serving;
 // Keep intent (button) separate from the resolved stroke. Preview uses the
 // cached contact sample, impact uses the same decision with the final pose.
-function selectStroke(p,b,mode,hv,inc,lift){
+function selectStroke(p,b,family,inc){
   const sign=p===P?1:-1,depth=Math.abs(p.z)-HL,away=sign*p.vz;
   const front=(p.z-b.z)*sign,d=Math.abs((b.x-p.x)*sign-offset(p.hand));
   const short=Math.abs(b.z)<HL-0.09,band=depthBand(depth);
   p.variant=band==='emergency'||d>0.62||front>0.94||front<-0.28||b.y<TY-0.12?'emergency':
     away>0.85?'back':away<-0.85?'forward':band==='defence'||b.y<TY+0.10?'defensive':'set';
-  if(mode==='smash'||mode==='lob')return mode;
-  if(mode==='slice')return depth>1.3||b.y<TY||hv>5.5&&depth>0.86?'chop':'push';
-  if(short&&b.y<TY+0.44)return 'flick';
-  if(lift>0.23)return inc>235&&depth>0.65?'counter-loop':'loop';
-  if((hv>7.5||inc>285)&&depth<1.15&&away>-0.8)return 'block';
-  if(band==='defence'||band==='emergency'||away>1.35||b.y<TY-0.04)return 'fish';
-  return 'drive';
+  if(family==='top')return short?'flick':inc>235?'counter-loop':'loop';
+  if(family==='cut')return depth>1.3?'chop':'push';
+  if(family==='guard')return depth>1.15?'fish':'block';
+  return family==='smash'||family==='lob'?family:'drive';
 }
 function prepareStroke(p,h){
-  const local=p===P;
-  const mode=local?p.q?.mode||curMode():p.mode;
-  const lift=local?(p.q?.lift||0):p.lift;
-  p.stroke=selectStroke(p,h,mode,h.pace,h.top,lift);
+  p.family=p===P?p.q?.family||curMode():p.mode;
+  p.stroke=selectStroke(p,h,p.family,h.top||0);
 }
 function baseSpin(m,q,inc){
   const spec=STROKES[m];
@@ -428,7 +445,7 @@ function baseSpin(m,q,inc){
 // Racket face error is applied to the solved launch. The aim solver
 // cannot compensate for reading a cut as a flat ball (or vice versa).
 function faceError(m,height,inc,lift){
-  if(m==='smash')return -Math.max(0,0.44-height)*8-Math.max(0,-inc-80)*0.022;
+  if(m==='smash')return -Math.max(0,0.50-height)*8-Math.max(0,-inc-80)*0.022;
   if(m==='lob'||m==='push'||m==='chop'||m==='fish')return 0;
   if(inc<0)return -Math.max(0,-inc-46-Math.max(0,lift)*420)*0.0105;
   if(m==='counter-loop'||m==='loop'){
@@ -445,41 +462,89 @@ function beginRecovery(p,stroke){
   p.swingT=p===P||NET.on?0.12:0.13;
   p.swingEnd=p.swingT+p.recovery;
 }
+const strokeTitles={drive:'DRIVE',push:'KRATEK REZ',chop:'CHOP',block:'BLOK',fish:'OBRAMBA',
+  loop:'LOOP','counter-loop':'PROTILOOP',flick:'FLIK',smash:'SMASH',lob:'LOB',slice:'REZ'};
+const timingQuality=lead=>lead>=0.06&&lead<=0.42?1:lead>0.42?clamp(1-(lead-0.42)/0.5,0.35,1):clamp(0.75+lead*4,0.3,1);
+const impact={},forecast={};
+// Deterministic estimate before aim correction and random placement error.
+// Reuse both records. Preview never spends recovery or advances the RNG.
+function readStroke(out,p,hand,pos,hv,incTop,incomingSide,m,timing,lift,curve,mix,jay){
+  const k=p===P?0:1,sign=k?-1:1;
+  const lateral=Math.abs((pos.x-p.x)*sign-offset(hand)),front=(p.z-pos.z)*sign;
+  const reach=k===0?Math.hypot(lateral,front-0.35)-0.58:0;
+  const strain=clamp(Math.max(lateral-0.28,front-0.74,-front-0.12,TY-pos.y,reach)*1.6,0,1);
+  const body=clamp(1-0.74*Math.max(0,lateral-0.17)-0.66*Math.max(0,Math.abs(front-0.38)-0.17)-0.13*strain,0.3,1);
+  const balance=clamp(1-0.065*Math.max(0,Math.hypot(p.vx,p.vz)-1.2)-p.load-0.45*p.recoverLeft/p.recovery*strain,0.42,1);
+  const q=jay?1:timing*body*balance;
+  const touch=m==='push'||m==='chop';
+  const pressure=clamp((hv-6)/6,0,1);
+  // Spend racket speed on brushing. Reduce only the player's contribution
+  // under pressure, leaving the incoming impulse available on a block.
+  const grip=(1-0.31*pressure)*(1-0.30*strain)*(0.65+0.35*q);
+  let top=jay?290:m==='lob'?turn*(15+4*q):baseSpin(m,q,incTop);
+  if(!jay){
+    if(m==='block')top+=lift*60*grip;
+    else{
+      top=brushedTop(m,top,lift*300);
+      if(mix<1)top=mix*top+(1-mix)*brushedTop('drive',baseSpin('drive',q,incTop),lift*300);
+      top=top*grip-0.07*incTop;
+    }
+    top=touch?Math.min(-1,top):Math.max(1,top);
+  }
+  let side=curve*grip+incomingSide*(m==='block'?0.45:0.09);
+  const scale=Math.min(1,SPIN_LIMIT/(Math.hypot(top,side)||1));
+  top*=scale;side*=scale;
+  const wrongSide=sign*incomingSide,height=pos.y-TY;
+  out.sideError=Math.sign(wrongSide)*Math.max(0,Math.abs(wrongSide)-155-Math.sign(wrongSide)*curve*0.68);
+  out.badRead=jay?0:faceError(m,height,incTop,lift);
+  out.smash=pos.y<TY+0.4||incTop<-80?-1:pos.y<TY+0.5?0:1;
+  out.body=body;out.balance=balance;out.strain=strain;out.touch=touch;
+  out.top=top;out.side=side;out.close=m==='block'||m==='fish'?Math.max(0,-lift):0;
+  return out;
+}
+function previewStroke(h){
+  prepareStroke(P,h);
+  const a=P.q,lead=a?.lead??(h.t-S.rt);
+  return readStroke(forecast,P,P.hand,h,h.pace||0,h.top||0,h.sideSpin||0,P.stroke,
+    timingQuality(lead||0),a?.lift||0,brushSide(a),P.family==='top'?a?.blend||0:1,false);
+}
+function strokeAdvice(m,r){
+  if(m==='smash'&&r.smash<1)return r.smash<0?'Raje izberi loop ↑':'Počakaj na višjo žogo';
+  if(r.badRead<-0.21)return 'Dvigni ↑';
+  if(r.badRead>0.21)return m==='loop'||m==='counter-loop'?'Skrajšaj poteg ↑':'Zapri lopar · Shift + ↓';
+  if(m!=='lob'&&Math.abs(r.sideError)>100)return r.sideError>0?'Izravnaj s Q':'Izravnaj z E';
+  if(r.body<0.76)return 'Stopi k žogi';
+  if(r.balance<0.84)return 'Umiri korak';
+  return '';
+}
 function doHit(k,q,hand,mode,T,tag){
   const b=ball,hv=Math.hypot(b.v.x,b.v.z)||1,incTop=(b.w.x*b.v.z-b.w.z*b.v.x)/hv;
   const p=PL[k],sign=k===0?1:-1,dx=T.x-b.p.x,dz=T.z-b.p.z;
   const momentum=(dx*p.vx+dz*p.vz)/(Math.hypot(dx,dz)||1);
-  const lateral=Math.abs((b.p.x-p.x)*sign-offset(hand)),front=(p.z-b.p.z)*sign;
-  const reach=k===0?Math.hypot(lateral,front-0.35)-0.58:0;
-  const strain=clamp(Math.max(lateral-0.28,front-0.74,-front-0.12,TY-b.p.y,reach)*1.6,0,1);
   S.jay=k===0&&jayReady();
   if(S.jay){mode='smash';q=1}
-  const lift=k===0?(S.drag?.t||0)/300:p.lift;
-  const m=selectStroke(p,b.p,mode,hv,incTop,lift),spec=STROKES[m];
+  const lift=k===0?(S.drag?.t||0)/300:p.lift||0;
+  p.family=mode;
+  const m=selectStroke(p,b.p,mode,incTop),spec=STROKES[m];
+  const mix=mode==='top'&&k===0&&P.q?P.q.blend||0:1;
   p.stroke=m;
   const timing=q;
-  const body=clamp(1-0.74*Math.max(0,lateral-0.17)-0.66*Math.max(0,Math.abs(front-0.38)-0.17)-0.13*strain,0.3,1);
-  const balance=clamp(1-0.065*Math.max(0,Math.hypot(p.vx,p.vz)-1.2)-p.load-0.45*p.recoverLeft/p.recovery*strain,0.42,1);
+  const curve=k===0?S.drag?.s??sideIn()*230:rnd(-1,1)*DIFF().q*170-hand*25;
+  const {body,balance,strain,badRead,sideError,top,side,touch}=readStroke(impact,p,hand,b.p,hv,incTop,b.w.y,m,q,lift,curve,mix,S.jay);
   if(!S.jay)q*=body*balance;
-  const touch=m==='push'||m==='chop';
   let hs=spec.min+(spec.max-spec.min)*q*(m==='fish'?0.65:0.83);
+  if(mix<1)hs=mix*hs+(1-mix)*(STROKES.drive.min+(STROKES.drive.max-STROKES.drive.min)*q*0.83);
   if(m==='block')hs=clamp(5.5+hv*0.29,7,9);
   if(m==='push')hs*=0.72+0.28*Math.min(1,Math.abs(T.z)/1.2);
-  let top=baseSpin(m,q,incTop);
   S.rally++;
   if(k===1)hs*=DIFF().pace;
   if(hand<0)hs*=0.97;
   const transfer=1-0.65*strain;
   hs=hs*(1-0.28*strain)+0.35*momentum*transfer;
-  if(m==='smash')hs=Math.min(hs,24.6); // full smash tops out near 90 km/h for everyone
-  const curve=k===0?S.drag?.s??sideIn()*230:rnd(-1,1)*DIFF().q*170-hand*25;
+  if(m==='smash')hs=Math.min(hs,22.6); // a clean smash lands near 80-85 km/h for everyone
   const brush=Math.min(1,Math.hypot(lift,curve/360));
-  const pressure=clamp((hv-6)/6,0,1);
-  // Spend racket speed on brushing. Reduce only the player's contribution
-  // under pressure, leaving the incoming impulse available on a block.
-  const grip=(1-0.31*pressure)*(1-0.30*strain)*(0.65+0.35*q);
   hs*=1-0.15*brush;
-  if(S.jay){hs=17;top=290}
+  if(S.jay)hs=17;
   // Aiming closer to a line, swinging harder and using a full brush
   // magnify the same contact error. Keep the nominal target in bounds,
   // then let the actual launch miss if the player ran out of margin.
@@ -490,9 +555,6 @@ function doHit(k,q,hand,mode,T,tag){
   const miss=Math.max(0,1-q);
   const err=S.jay?0:k===0?risk*(0.39*miss**1.25+0.034*strain):miss**1.5*0.72;
   const tg={x:clamp(T.x,-HW+0.04,HW-0.04),z:-sign*clamp(-sign*T.z,0.15,HL-0.04)};
-  const badRead=S.jay?0:faceError(m,b.p.y-TY,incTop,lift);
-  const wrongSide=sign*b.w.y;
-  const sideError=Math.sign(wrongSide)*Math.max(0,Math.abs(wrongSide)-155-Math.sign(wrongSide)*curve*0.68);
   // Recovery debt only accumulates under load. A set, repeated stroke
   // retains full quality, regardless of rally length.
   p.load=clamp(p.load+pace*(1-body*balance)*0.55,0,0.36);
@@ -502,15 +564,7 @@ function doHit(k,q,hand,mode,T,tag){
     // large fraction of total launch speed, especially close to the table.
     const length=Math.hypot(tg.x-b.p.x,tg.z-b.p.z);
     hs=length*(1.12+0.05*strain)*(1+clamp(momentum,-4,4)*0.018)*(1-0.15*brush);
-    top=turn*(15+4*q);
   }
-  if(!S.jay){
-    if(m==='block')top+=lift*60*grip;
-    else top=brushedTop(m,top,lift*300)*grip-0.07*incTop;
-  }
-  let side=curve*grip+b.w.y*(m==='block'?0.45:0.09);
-  const scale=Math.min(1,550/(Math.hypot(top,side)||1));
-  top*=scale;side*=scale;
   const sol=solveShot({x:b.p.x,y:b.p.y,z:b.p.z},tg,hs,top,side,k===0&&!S.jay);
   b.v=sol.v;b.w=sol.w;
   const flight=Math.max(0.16,Math.abs(dz)/(Math.abs(b.v.z)||1)*1.24);
@@ -533,17 +587,18 @@ function doHit(k,q,hand,mode,T,tag){
   const kmh=Math.round(Math.hypot(b.v.x,b.v.y,b.v.z)*3.6);
   if(m==='smash'){SFX.smash();shake=0.08+0.08*q;if(!NET.on)hitStop=S.jay?0.3:0.09}
   else{SFX.paddle(k===0?Math.hypot(b.v.x,b.v.z):hs);if(k===0&&q>0.88&&!NET.on)hitStop=0.02}
+  let clean=false;
   if(S.jay)jayShow();
   else if(k===0){
-    const reason=m==='smash'&&b.p.y<TY+0.42?'PRENIZKO':badRead<-0.21?'DVIGNI ↑':
-      badRead>0.21?'ZAPRI ↓':Math.abs(sideError)>100?'BOČNI SPIN':
-      body<0.76?'DOSEG':balance<0.84?'RAVNOTEŽJE':timing<0.72?tag:'';
-    const rating=reason||(q>0.88?'PERFECT!':q>0.68?'GREAT':'GOOD');
+    const reason=strokeAdvice(m,impact)||(timing<0.88?tag:'');
+    clean=!reason&&q>0.88;
+    if(clean)SFX.clean(m);
+    const rating=reason||(clean?(m==='fish'?'ČISTA ':'ČIST ')+strokeTitles[m]:strokeTitles[m]);
     const rps=Math.round((b.w.x*b.v.z-b.w.z*b.v.x)/((Math.hypot(b.v.x,b.v.z)||1)*turn));
-    pop(rating,m.toUpperCase()+' · '+Math.round(q*100)+' %\n'+kmh+' km/h · '+(rps>0?'+':'')+rps+' obr/s',
+    pop(rating,(reason?strokeTitles[m]+' · ':'')+'Stik '+Math.round(q*100)+' %\n'+kmh+' km/h · '+(rps>0?'+':'')+rps+' obr/s',
       reason?'#ff8a65':q>0.88?'#ffe14d':'#5cf2a6');
   }
-  fx('fxHit',k,S.jay?'jay':m,q);if(NET.on)netHit(m,q,hand,false);
+  fx('fxHit',k,S.jay?'jay':m,q,clean);if(NET.on)netHit(m,q,hand,false);
   afterHit(k);
   return q>0.88&&Math.abs(badRead)<0.21&&Math.abs(sideError)<100;
 }
@@ -576,6 +631,10 @@ function pointTo(w,why,remote){
   // online, the side the ball flies to decides (see net.js)
   if(NET.on&&!remote){if(S.last!==1)return;netSend({t:'point',w,y:/vrnil/.test(why)?6:Math.max(0,WHY.indexOf(why))})}
   if(NET.on&&/vrnil/.test(why))why=w===0?'Prijatelj ni vrnil žogice':'Nisi vrnil žogice';
+  if(w===1&&S.last===0&&S.rally>0){
+    if(why==='V mrežo'||why==='Odboj na lastni strani')why='MREŽA · dvigni ↑';
+    else if(why==='Žogica je šla ven')why=Math.abs(ball.p.x)>HW?'ZUNAJ · meri bliže sredini':'DOLGA · zapri lopar ↓';
+  }
   if(S.rally>=8)why+=' · izmenjava '+S.rally+' udarcev';
   if(S.last===1&&S.recv&&!P.hitDone)streak=0;
   P.q=null;
@@ -712,12 +771,12 @@ function playerHit(){
   // Retreat can extend contact after the click. Judge the ring as seen then.
   const b=ball.p,hand=P.hand,lead=P.q.lead??(S.pHit.t-P.q.at);
   P.hitDone=true;marker.visible=false;P.swingT=0.12;P.hand=hand;
-  if(!inReach(P,b)){P.q=null;streak=0;SFX.whiff();pop('MISS','Prepozno ali predaleč','#ff8a65');return}
-  const qt=lead>=0.06&&lead<=0.42?1:lead>0.42?clamp(1-(lead-0.42)/0.5,0.35,1):clamp(0.75+lead*4,0.3,1);
-  const tag=lead<0.06?'LATE':lead>0.42?'EARLY':'OK';
+  if(!inReach(P,b)){P.q=null;streak=0;SFX.whiff();pop('ZGREŠENO','Klikni prej ali stopi bliže','#ff8a65');return}
+  const qt=timingQuality(lead);
+  const tag=lead<0.06?'Klikni prej':lead>0.42?'Klikni pozneje':'';
   S.drag={t:(P.q.lift||0)*300,s:brushSide(P.q)};
   const special=streak>=JAYN;
-  const perfect=doHit(0,qt,hand,P.q.mode,{x:P.q.x,z:P.q.z},tag);S.drag=null;if(!special)jayCount(perfect);
+  const perfect=doHit(0,qt,hand,P.q.family||P.q.mode,{x:P.q.x,z:P.q.z},tag);S.drag=null;if(!special)jayCount(perfect);
 }
 const tickEvents=[];
 function tick(){
@@ -729,7 +788,7 @@ function tick(){
     else strikeServe();
   }
   for(const e of ev){
-    if(e.t==='table'){SFX.table(e.vn);fx('fxBounce',e.x,e.z,e.vn);if(S.phase==='rally')bounce(e.side)}
+    if(e.t==='table'){SFX.table(e.vn);fx('fxBounce',e.x,e.z,e.vn,e.dx||0,e.dz||0);if(S.phase==='rally')bounce(e.side)}
     else if(e.t==='floor'){SFX.floor();if(S.phase==='rally')out('Žogica je šla ven')}
     else if(e.t==='net'){SFX.net();S.netHit=true}
     else if(e.t==='cord')SFX.cord();

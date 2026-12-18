@@ -19,7 +19,7 @@ function reply(g,mode,lead=0.16,depth=160){
   const {S:s,P:p}=g;
   for(let i=0;i<560&&s.phase==='rally'&&s.last===1;i++){
     if(s.pHit&&!p.q&&!p.hitDone&&s.pHit.t-s.rt<=lead){
-      g.keys.KeyF=mode==='lob';g.keys.Space=mode==='smash';
+      g.keys.ShiftLeft=mode==='guard';g.keys.KeyF=mode==='lob';g.keys.Space=mode==='smash';
       g.event('pointerdown',{button:mode==='slice'?2:0,clientY:depth});
       g.event('pointerup');
     }
@@ -37,7 +37,7 @@ for(const rtt of [0.05,0.1,0.15,0.2,0.3]){
     assert.ok(delay>=0&&h.t<h.end);
     if(d===0.35)assert.ok(delay<0.12,'early intercept');
     if(d===2.8)assert.ok(delay>0.2,'late pickup');
-    assert.ok(reply(g,'drive'));
+    assert.equal(reply(g,'drive',1)?.m,'drive');
     contacts++;
   }
   for(const pace of [19,22])for(const finish of ['smash','slice']){
@@ -76,7 +76,7 @@ console.log({contacts,finishes});
   const h=g.S.pHit;
   while(g.S.rt<h.t+0.02)g.tick();
   const late=reply(g,'drive',0);
-  assert.ok(late&&late.q<0.76);
+  assert.ok(late?.m==='drive'&&late.q<0.76);
 }
 {
   const g=table(0.2,0.5);
@@ -98,7 +98,7 @@ for(const rtt of [0.2,0.3])for(const pace of [19,22]){
   smash(g,pace,1.55);
   const preferred=g.S.pHit.t;
   while(g.S.rt<0.205)g.tick();
-  const hit=reply(g,'drive',0.3);
+  const hit=reply(g,'guard',0.3);
   assert.equal(hit?.m,'block');
   if(preferred<0.205)assert.ok(hit.q<0.8);
 }

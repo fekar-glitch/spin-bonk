@@ -278,10 +278,11 @@ for(const material of [neon,lm,legM]){
 
 // ball, shadow, trail, reticle, landing marker
 const ballM=mk(new THREE.SphereGeometry(0.028,18,14),std(0xfff4e6,{emissive:0xffcf8a,emissiveIntensity:0.35,roughness:0.35}),0,TY+0.4,0);
-const ballDots=new THREE.InstancedMesh(new THREE.SphereGeometry(0.009,8,6),bas(0xff2d55),2);
-ballDots.setMatrixAt(0,tmpM.makeTranslation(0.025,0,0));
-ballDots.setMatrixAt(1,tmpM.makeTranslation(-0.025,0,0));
-ballDots.frustumCulled=false;ballM.add(ballDots);
+// An off-centre, interrupted stripe makes both axis and rotation visible.
+ballM.material.map=arenaCanvas(128,64,ctx=>{
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,128,64);
+  ctx.fillStyle='#761134';ctx.fillRect(0,21,99,10);ctx.fillRect(7,31,11,15);
+});
 const shadow=mk(new THREE.CircleGeometry(0.045,20),bas(0x000000,{transparent:true,opacity:0.55,depthWrite:false}),0,0,0);shadow.rotation.x=-Math.PI/2;
 // Bake light falloff once, keeping the glow below gameplay overlays.
 function arenaCanvas(w,h,paint){
@@ -369,9 +370,9 @@ function showSpin(mark,position,top,side,scale){
   mark.position.copy(position);
   mark.quaternion.copy(cam.quaternion);
   mark.rotateZ(Math.atan2(-side,top));
-  mark.scale.setScalar(scale*(0.95+0.32*clamp(strength/550,0,1)));
+  mark.scale.setScalar(scale*(0.95+0.32*clamp(strength/SPIN_LIMIT,0,1)));
   mark.material.color.set(top>60?0xff6548:top<-60?0x59caff:0xffe14d);
-  mark.material.opacity=clamp(0.25+strength/550,0,0.96);
+  mark.material.opacity=clamp(0.25+strength/SPIN_LIMIT,0,0.96);
 }
 
 const TN=56,th=[];
@@ -755,8 +756,13 @@ for(let i=0;i<3;i++){
   rays.frustumCulled=false;rays.visible=false;scene.add(rays);
   sparkPool.push({rays,age:1,power:0,wave:1,waveHeight:0});
 }
-function fxBounce(x,z,vn){
+const kickCue={age:1,x:0,z:0,dx:0,dz:0};
+function fxBounce(x,z,vn,dx=0,dz=0){
   if(reduce)return;
+  if(Math.hypot(dx,dz)>0.72){
+    Object.assign(kickCue,{x,z,dx,dz,age:0});
+    $('kick').style.color=ball.v.z*dz>0?'#ff9576':'#75dfff';
+  }
   const d=dustPool[dustNext++%dustPool.length];
   d.ring.position.set(x,TY+0.006,z);d.age=0;d.power=clamp(vn/4,0.22,1);
 }
@@ -786,7 +792,7 @@ function updateImpacts(dt){
   }
 }
 
-function fxHit(index,mode,q=1){
+function fxHit(index,mode,q=1,clean=false){
   const gy=PL[index].guy;
   gy.contact.set(ball.p.x,ball.p.y,ball.p.z);
   gy.contactPending=true;
@@ -807,8 +813,8 @@ function fxHit(index,mode,q=1){
     }
     gy.impact=s.rays;
     s.rays.position.copy(gy.contact);
-    s.rays.material.color.set(jay?0xffd343:strong?0xffab49:gy.shotMode==='push'||gy.shotMode==='chop'||gy.shotMode==='slice'?0x86eaff:0xffefb2);
-    s.rays.count=jay?22:Math.round((strong?9:5)+5*power);
+    s.rays.material.color.set(jay?0xffd343:clean?MODECOL[mode]:strong?0xffab49:gy.shotMode==='push'||gy.shotMode==='chop'||gy.shotMode==='slice'?0x86eaff:0xffefb2);
+    s.rays.count=jay?22:(clean?3:0)+Math.round((strong?9:5)+5*power);
   }
 }
 
@@ -845,25 +851,71 @@ cam.position.copy(camBase);cam.lookAt(look);cam.updateMatrixWorld();
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const MODECOL={drive:0xffffff,slice:0x4fb8ff,push:0x70dfff,chop:0x4fb8ff,block:0x7affcf,fish:0x86cfff,loop:0xff9358,'counter-loop':0xff6745,flick:0xffd164,smash:0xff2d55,lob:0x80e8ff};
 
-const modeLabels={};
-for(const name of Object.keys(MODECOL)){
-  const title=name.toUpperCase();
-  modeLabels[name]=[];
-  for(const prefix of ['','BH / ','FH / '])for(const side of [' + spin desno','',' + spin levo']){
-    modeLabels[name].push(prefix+title+side);
+const spinTint=top=>top>60?'#ff9379':top<-60?'#73daff':'#ffe286';
+const spinArrow=(top,side)=>(top>60?'↑':top<-60?'↓':'·')+(side>65?'←':side<-65?'→':'');
+const levels=['','▮','▮▮','▮▮▮'];
+function spinBars(top,side){
+  return levels[Math.ceil(clamp(Math.hypot(top,side)/SPIN_LIMIT,0,1)*3)];
+}
+function cueText(id,value){
+  const el=$(id);
+  if(el.textContent!==value)el.textContent=value;
+}
+function placeCue(el,x,y,z,offset){
+  tv.set(x||0,y||0,z||0).project(cam);
+  const px=(1+tv.x)*innerWidth/2,py=(1-tv.y)*innerHeight/2;
+  const left=offset>0?clamp(px+offset,4,innerWidth-165):clamp(px-22,245,innerWidth-4);
+  el.style.transform='translate('+Math.round(left)+'px,'+Math.round(clamp(py,94,innerHeight-60))+'px) translate('+(offset>0?'0':'-100%')+',-50%)';
+}
+function showForecast(h,r){
+  const out=$('outSpin'),inc=$('inSpin');
+  out.hidden=inc.hidden=!h;
+  if(!h)return;
+  const top=h.top||0,side=h.sideSpin||0,m=P.stroke;
+  placeCue(out,reticle.position.x,TY,reticle.position.z,-22);
+  placeCue(inc,h.x,h.y,h.z,24);
+  const hint=h.stepIn&&P.z-h.z>1.12?'↑ Korak naprej':strokeAdvice(m,r);
+  cueText('tip',hint);
+  cueText('stroke',spinArrow(r.top,r.side)+' '+strokeTitles[m]);
+  cueText('power',spinBars(r.top,r.side));
+  $('stroke').style.color=$('power').style.color=spinTint(r.top);
+  const face=$('face');
+  face.style.color=hint?'#ffbd55':'#f5f7ff';
+  face.style.transform='rotate('+Math.round(35*r.top/SPIN_LIMIT+32*r.close)+'deg)';
+  // Only offer the smash read when it matters: a high ball or a chosen smash.
+  const smashy=P.family==='smash'||r.smash>=0;
+  cueText('smashCue',!smashy?'':r.smash<0?'⊘ SMASH':r.smash?'✓ SMASH':'△ SMASH');
+  $('smashCue').style.color=r.smash<0?'#ff6679':r.smash?'#5cf2a6':'#ffbd55';
+  inc.style.color=spinTint(top);
+  cueText('inSpin','DOLET  '+spinArrow(top,side)+' '+spinBars(top,side));
+}
+// Project the actual table impulse, and orient the trail chevrons along
+// forward roll or backspin. These three fixed glyphs need no WebGL draws.
+function arrowAt(el,x,y,z,dx,dz){
+  tv.set(x,y,z).project(cam);
+  const px=tv.x,py=tv.y;
+  tv.set(x+dx,y,z+dz).project(cam);
+  const angle=Math.atan2((py-tv.y)*innerHeight,(tv.x-px)*innerWidth);
+  el.style.transform='translate('+((1+px)*innerWidth/2)+'px,'+((1-py)*innerHeight/2)+'px) translate(-50%,-50%) rotate('+angle+'rad)';
+}
+function spinKicks(top,dt){
+  const d=kickCue,k=$('kick');
+  d.age+=dt;
+  k.hidden=d.age>=0.21||S.phase!=='rally';
+  if(!k.hidden){
+    const t=0.075+0.6*d.age;
+    arrowAt(k,d.x+t*d.dx,TY+0.03,d.z+t*d.dz,d.dx*0.1,d.dz*0.1);
+    k.style.opacity=1-d.age/0.21;
+  }
+  for(let i=1;i<=2;i++){
+    const el=$(i===1?'chev1':'chev2'),a=th[i*5];
+    el.hidden=reduce||!a||S.phase!=='rally'||S.jay||Math.abs(top)<SPIN_LIMIT*0.53;
+    if(el.hidden)continue;
+    el.style.color=spinTint(top);
+    const dir=Math.sign(top)*0.02;
+    arrowAt(el,a[0],a[1],a[2],ball.v.x*dir,ball.v.z*dir);
   }
 }
-const stepHint='↑ Korak naprej';
-const smashHints=modeLabels.drive.map(label=>label+' + SPACE');
-const brushLabels=new Map();
-for(const labels of [...Object.values(modeLabels),smashHints]){
-  for(const label of labels){
-    const bars=[];
-    for(let i=-3;i<=3;i++)bars.push(label+(i?(i>0?' ↑ ':' ↓ ')+'▮'.repeat(Math.abs(i)):''));
-    brushLabels.set(label,bars);
-  }
-}
-let shownMode='';
 function lookAtBall(gy){
   gy.head.worldToLocal(tv.copy(visualBall()));
   for(let i=0;i<2;i++){
@@ -1108,16 +1160,18 @@ function animateGuy(p,index,dt){
   // Preview the queued brush, then blend in the spin resolved by physics.
   // Serve skips doHit, so sample its angular velocity once before the bounce.
   if(firstContact&&service){
-    gy.serveTop=clamp((ball.w.x*ball.v.z-ball.w.z*ball.v.x)/(500*Math.hypot(ball.v.x,ball.v.z)||1),-1,1);
-    gy.serveSide=clamp(ball.w.y/350,-1,1);
+    gy.serveTop=clamp((ball.w.x*ball.v.z-ball.w.z*ball.v.x)/(SPIN_LIMIT*Math.hypot(ball.v.x,ball.v.z)||1),-1,1);
+    gy.serveSide=clamp(ball.w.y/SPIN_LIMIT,-1,1);
   }
   const preview=service?(slice?-170:gy.shotMode==='smash'?135:90):
     baseSpin(style,1,guide?.top||0);
-  const brushed=queued?brushedTop(gy.shotMode,preview,(p.q.lift||0)*300):preview;
-  const top=spring(sp.top,afterContact?(service?gy.serveTop:p.spinT):
-    clamp(brushed/500,-1,1),66,dt);
-  const sideSpin=spring(sp.side,afterContact?(service?gy.serveSide:p.spinS)??0:
-    toss?S.serveSpin/350:queued?clamp(brushSide(p.q)/350,-1,1):0,66,dt);
+  const guided=guide&&player&&!service;
+  const brushed=guided?forecast.top||0:preview;
+  const close=guided?forecast.close||0:0;
+  const top=spring(sp.top,afterContact?(service?gy.serveTop:p.spinT)||0:
+    clamp(brushed/SPIN_LIMIT+0.5*close,-1,1),66,dt);
+  const sideSpin=spring(sp.side,afterContact?(service?gy.serveSide:p.spinS)||0:
+    toss?(S.serveSpin||0)/SPIN_LIMIT:guided?clamp((forecast.side||0)/SPIN_LIMIT,-1,1):0,66,dt);
   const launch=player?1:poseEase(recovery/0.30);
   const jump=poseEase((gy.contact.y-TY-0.42)/0.6)*(1-0.55*wide);
   const air=spring(sp.air,smash*jump*(afterContact?launch*(1-recovery**2):poseEase((0.18-remaining)/0.18)*gy.prep),48,dt);
@@ -1303,6 +1357,7 @@ function updateFlight(b,dt){
   const tp=(w.x*v.z-w.z*v.x)/(Math.hypot(v.x,v.z)||1);
   if(S.phase==='rally'&&!jay)showSpin(spinMark,ballM.position,tp,w.y*Math.sign(v.z),1);
   else spinMark.visible=false;
+  spinKicks(tp,dt);
   trail.material.color.set(jay?0xffffff:tp>60?0xff5a3c:tp<-60?0x4fb8ff:0xffffff);
   trail.material.opacity=0.62+fast*0.13+(jay?0.10:0);
   const length=50+6*fast;
@@ -1359,18 +1414,19 @@ function render(dt){
   if(Math.abs(cam.zoom-zoom)>0.000001){cam.zoom=zoom;cam.updateProjectionMatrix()}
   updAim();
   ballM.position.set(b.x,b.y,b.z);
-  const wl=Math.hypot(ball.w.x,ball.w.y,ball.w.z);if(wl>1){ax.set(ball.w.x/wl,ball.w.y/wl,ball.w.z/wl);ballM.rotateOnWorldAxis(ax,wl*dt*0.06)}
+  const wl=Math.hypot(ball.w.x,ball.w.y,ball.w.z);if(wl>1){ax.set(ball.w.x/wl,ball.w.y/wl,ball.w.z/wl);ballM.rotateOnWorldAxis(ax,wl*dt*0.085)}
   const onT=Math.abs(b.x)<HW&&Math.abs(b.z)<HL&&b.y>=TY;
   const sy=onT?TY+0.002:0.003,hg=Math.max(0,b.y-sy),sc=1+hg*1.2;
   shadow.position.set(b.x,sy,b.z);shadow.scale.set(sc,sc,sc);shadow.material.opacity=clamp(0.55-hg*0.35,0.08,0.55);
   updateFlight(b,dt);
   ballLocator.position.copy(ballM.position).addScaledVector(tv.set(0,0,1).applyQuaternion(cam.quaternion),0.036);
+  if(pickup)previewStroke(pickup);
   // players
   if(S.phase!=='point')visualPointWinner=-1;
   else if(S.score[0]>P.guy.score)visualPointWinner=0;
   else if(S.score[1]>C.guy.score)visualPointWinner=1;
   for(let i=0;i<PL.length;i++)animateGuy(PL[i],i,dt);
-  if(marker.visible&&S.pHit){const rem=S.pHit.t-S.rt,ms=1+clamp(rem,0,1)*3.5;marker.scale.set(ms,ms,ms);marker.material.color.set(P.q?0xffffff:rem<=0.42&&rem>=0.06?0x5cf2a6:0xffe14d)}
+  if(marker.visible&&S.pHit){const rem=S.pHit.t-S.rt,ms=1+clamp(rem,0,1)*3.5;marker.scale.set(ms,ms,ms);marker.material.color.set(timingQuality(P.q?.lead??rem)===1?0x5cf2a6:0xffe14d)}
   const playerGuy=P.guy,mp=marker.position,markerRadius=0.055*marker.scale.x;
   playerGuy.g.updateMatrixWorld(true);
   for(let i=0;i<playerGuy.occluders.length;i++){
@@ -1405,18 +1461,16 @@ function render(dt){
   const depth=serving?serveZ():ready&&mode==='lob'?Math.min(-0.5,aim.z):aim.z;
   reticle.position.set(aim.x,TY+0.004,depth);
   const rs=1+Math.sin(time*6)*0.08;reticle.scale.set(rs,rs,rs);retM.color.set(MODECOL[mode]);
-  const side=preview?preview.w.y:brushSide(P.q);
-  const drag=ready&&P.q?(P.q.lift||0)*300:0;
+  const side=ready?forecast.side||0:preview?preview.w.y:brushSide(P.q);
   if(reticle.visible&&(ready||serving)){
-    showSpin(brushMark,reticle.position,drag,-side,2.1);
+    showSpin(brushMark,reticle.position,ready?forecast.top||0:0,-side,2.1);
     brushMark.position.y+=0.012;
   }else brushMark.visible=false;
-  const spin=Math.sign(side);
-  const labels=ready&&!P.q&&S.pHit.y>TY+0.44&&S.pHit.top>-80&&mode==='drive'?smashHints:modeLabels[mode];
-  let label=labels[(ready?(S.pHint>0?6:3):0)+1+spin];
-  if(Math.abs(drag)>10)label=brushLabels.get(label)[3+Math.sign(drag)*Math.ceil(Math.abs(drag)/100)];
-  if(ready&&S.pHit.stepIn&&P.z-S.pHit.z>1.12)label=stepHint;
-  if(label!==shownMode){$('md').textContent=label;shownMode=label}
+  showForecast(pickup,forecast);
+  const lead=P.q?.lead??(pickup?pickup.t-S.rt:0);
+  const timing=lead>0.42?'prezgodaj':lead<0.06?'pozno':'pravočasno';
+  cueText('md',ready?(S.pHint>0?'FH':'BH')+' · '+timing:
+    (strokeTitles[mode]||'DRIVE')+(side>0?' + spin levo':side<0?' + spin desno':''));
   updateCrowd(dt);
   if(msgT>0){msgT-=dt;if(msgT<=0)$('msg').style.opacity=0}
   updateImpacts(dt);

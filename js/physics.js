@@ -8,23 +8,23 @@ const gauss=()=>(Math.random()+Math.random()+Math.random()-1.5)*1.15;
 // ================= PHYSICS (pure + deterministic, reusable for online play) =================
 const TY=0.76,HL=1.78,HW=0.87,NH=0.1525,R=0.02;
 const ZX=HL-1.37,WX=HW-0.7625; // extra half length/width over a real table (Jay: bigger table, longer rallies)
-const G=9.81,KD=0.12,KM=0.0035,E_T=0.88,MU=0.23,E_F=0.5,DT=1/240,SW=0.34;
+const G=9.81,KD=0.12,KM=0.0037,E_T=0.88,MU=0.24,E_F=0.5,DT=1/240,SW=0.34;
 
 // Launch envelope at a set contact, before placement, pressure and brush.
 // Speed in m/s, signed topspin in turns/s. Negative means backspin.
 const STROKES={
-  push:           {min:4, max:7, spin:-15,peak:-40, recovery:0.14},
+  push:           {min:4, max:7, spin:-16,peak:-43, recovery:0.14},
   block:          {min:7, max:9, spin:5,  peak:20, recovery:0.12},
-  drive:          {min:10,max:13,spin:20, peak:40, recovery:0.17},
-  flick:          {min:8, max:11,spin:20, peak:40, recovery:0.15},
-  loop:           {min:12,max:16,spin:55, peak:85, recovery:0.21},
-  'counter-loop': {min:14,max:18,spin:40, peak:70, recovery:0.22},
-  smash:          {min:20.5,max:25.5,spin:0,peak:15, recovery:0.30},
-  chop:           {min:7, max:11,spin:-45,peak:-75, recovery:0.22},
-  fish:           {min:8, max:12,spin:15, peak:45, recovery:0.19},
+  drive:          {min:10,max:13,spin:21, peak:43, recovery:0.17},
+  flick:          {min:8, max:11,spin:21, peak:43, recovery:0.15},
+  loop:           {min:12,max:16,spin:57, peak:92, recovery:0.21},
+  'counter-loop': {min:14,max:18,spin:42, peak:75, recovery:0.22},
+  smash:          {min:18,max:23.5,spin:0,peak:15, recovery:0.30},
+  chop:           {min:7, max:11,spin:-47,peak:-80, recovery:0.22},
+  fish:           {min:8, max:12,spin:16, peak:48, recovery:0.19},
   lob:            {min:8, max:12,spin:15, peak:45, recovery:0.23}
 };
-const turn=2*Math.PI,TELEGRAPH=0.235;
+const SPIN_LIMIT=590,turn=2*Math.PI,TELEGRAPH=0.235;
 function depthBand(depth){
   return depth<0.6?'block':depth<1.2?'attack':depth<2?'counter':depth<3.2?'defence':'emergency';
 }
@@ -32,8 +32,8 @@ function freeFlight(b,dt){
   const p=b.p,v=b.v,w=b.w,s=Math.hypot(v.x,v.y,v.z);
   // gravity + quadratic drag + Magnus (w x v)
   const cx=w.y*v.z-w.z*v.y,cy=w.z*v.x-w.x*v.z,cz=w.x*v.y-w.y*v.x;
-  // Limit lift to Cl=0.40. sigma = R |w cross v| / speed^2.
-  const cross2=cx*cx+cy*cy+cz*cz,limit=0.279*0.40*s*s;
+  // Limit lift to Cl=0.42. sigma = R |w cross v| / speed^2.
+  const cross2=cx*cx+cy*cy+cz*cz,limit=0.279*0.42*s*s;
   const km=KM*KM*cross2>limit*limit?limit/Math.sqrt(cross2):KM;
   v.x+=(-KD*s*v.x+km*cx)*dt;
   v.y+=(-G-KD*s*v.y+km*cy)*dt;
@@ -59,7 +59,7 @@ function stepBall(b,dt,ev){
       let dx=-0.4*cx,dz=-0.4*cz;const lim=MU*(1+E_T)*vn,m=Math.hypot(dx,dz);
       if(m>lim){dx*=lim/m;dz*=lim/m}
       v.x+=dx;v.z+=dz;w.x-=1.5/R*dz;w.z+=1.5/R*dx;
-      ev&&ev.push({t:'table',x:p.x,z:p.z,side:p.z>0?0:1,vn});
+      ev&&ev.push({t:'table',x:p.x,z:p.z,side:p.z>0?0:1,vn,dx,dz});
     }
   }
   // floor

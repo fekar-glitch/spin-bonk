@@ -199,3 +199,12 @@ Meritve iz `node tests/strokes.js` pri dobrem stiku z mirnimi nogami. Hitrosti s
 1. Dve okni r128 pri 200–300 ms RTT. Preizkusi visok in pozen smash, zgodnji blok, umik s S, F + klik, ohranjanje globine, namig za korak naprej in oba zaključka. Preveri preskok ob stiku in berljivost priprave nasprotnika.
 2. Pri 800 × 600 in 16 : 9 preveri rdeči in modri lok, HUD po udarcu, hiter obrat BH/FH ter križni korak in umik ob ograji. Izmeri `renderer.info.render.calls` in čas sličic med bledenjem pri 60 in 144+ Hz.
 3. S človekom primerjaj blok z zapiranjem, loop proti rezu, krajši poteg za counter-loop in kratko žogo po lobu. Preveri tudi težavnost CPU, posebej krajše izmenjave na hard in razliko med easy in med.
+
+## 2026-12-18 16:05, CLAUDE
+Intuitivni udarci (Jayeva kritika: udarci niso intuitivni, smash malo premočan, spina malenkost premalo). Brainstorm: Astra xhigh, izvedba: Astra high (M1, večina M2 in protokol), potem je Codexu zmanjkalo kreditov in je dokončal Claude.
+- Kontrole (dizajn A): klik = drive, poteg ↑ = napad (loop / protiloop / flik po žogici), poteg ↓ ali desni klik = rez (kratek rez / chop), Shift + klik = obramba (blok / obramba od daleč, ↓ zapre lopar), preslednica = smash, F = lob, vstran ali Q/E = zavoj. Smer izbere družino, hitrost potega moč, premor pred potegom nič več ne vzame spina, rez nikoli ne da topspina.
+- Ob merilcu: udarec, moč spina, kot loparja, nasvet pred stikom, dolet spina; oznaka smash samo na visoki žogi ali ko izbereš smash. Po udarcu: ČIST LOOP itd. z lastnim zvokom, napake z navodilom (MREŽA · dvigni ↑, DOLGA · zapri lopar ↓).
+- Številke: smash 18–23.5 m/s, kapa 22.6, polna višina 50 cm (FH 82.9 / BH 79.7 km/h, prej 90.3 / 86.5). Spin po Astrini tabeli, loop/protiloop 0.60, meja 590, KM 0.0037, Cl 0.42, MU 0.24 (loop 87.2 obr/s, prej 81.3). Črta na žogici, hitrejša vidna rotacija, puščice na sledi, puščica odboja.
+- NETV 4, skripte ?v=4, prep nosi družino (flight + seq).
+- Testi: vseh 11 (novi intent.js 96/96). Brskalnik: CPU 3600 sličic brez napak, vseh 7 vrst udarcev; dva zavihka pri ~280 ms: rezultat zrcaljen, 0 napak, 0 skokov žogice v 2300 sličicah.
+- Ni preverjeno: občutek z resnično miško, ali je 22 px prag prav za Jaya.

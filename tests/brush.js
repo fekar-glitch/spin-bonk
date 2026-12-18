@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict');
 const client=require('./client');
-function gesture(pixels,duration,pace,locked=false,steps=10){
+function gesture(pixels,duration,pace,locked=false,steps=10,pause=0){
   const g=client(119);
   g.NET.on=true;g.resetMatch();
   if(locked)g.document.pointerLockElement=g.cv;
@@ -11,7 +11,7 @@ function gesture(pixels,duration,pace,locked=false,steps=10){
   g.event('pointerdown',{timeStamp:0,clientY:130});
   const target=g.P.q.z;
   for(let i=1;i<=steps;i++){
-    g.event('pointermove',{clientY:130-pixels*i/steps,movementY:-pixels/steps,movementX:0,timeStamp:duration*i/steps});
+    g.event('pointermove',{clientY:130-pixels*i/steps,movementY:-pixels/steps,movementX:0,timeStamp:pause+duration*i/steps});
   }
   g.updAim();assert.equal(g.aim.z,target);
   g.event('pointerup');
@@ -24,10 +24,22 @@ for(const locked of [false,true]){
   const snap=gesture(85,45,5,locked),lazy=gesture(190,300,5,locked);
   const pressured=gesture(85,45,12,locked),partial=gesture(48,50,5,locked);
   assert.equal(snap.stroke,'loop');
-  assert.ok(gesture(190,300,5,locked,1).spin<snap.spin,'coalesced slow gesture');
-  assert.ok(snap.spin>lazy.spin+100&&snap.spin>pressured.spin+90&&snap.spin<=550);
+  for(const pause of [0,50,100,150,200]){
+    for(const n of [1,3,6,12,30])assert.deepEqual(gesture(85,45,5,locked,n,pause),snap);
+    for(const n of [2,6,12,30]){
+      const mid=gesture(48,50,5,locked,n,pause);
+      assert.ok(Math.abs(mid.spin-partial.spin)<1e-6);
+    }
+  }
+  let prev=gesture(14,50,5,locked);
+  for(let px=15;px<=75;px++){
+    const cur=gesture(px,50,5,locked);
+    assert.ok(Math.abs(cur.spin-prev.spin)<24&&Math.abs(cur.speed-prev.speed)<0.4,'step at '+px);
+    prev=cur;
+  }
+  assert.ok(snap.spin>lazy.spin+100&&snap.spin>pressured.spin+90&&snap.spin<=590);
   assert.equal(partial.stroke,'loop');
-  assert.ok(snap.speed<partial.speed*0.96);
+  assert.ok(snap.speed<gesture(60,50,5,locked).speed*0.96);
   console.log({locked,snap,lazy,pressured,partial});
 }
 const g=client();
