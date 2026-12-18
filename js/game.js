@@ -193,16 +193,6 @@ const SFX={
     const f=m==='smash'?760:m==='chop'?1850:m==='counter-loop'?2250:m==='loop'?1560:0;
     if(f)snd(f,0.065,'triangle',0.085,m==='chop'?790:f*1.35);
   },
-  // Crowd roar: filtered noise from one shared buffer.
-  roar:(p=0.5,d=1)=>{
-    if(!AC)return;
-    if(!SFX.noise){const n=AC.sampleRate*3,b=AC.createBuffer(1,n,AC.sampleRate),a=b.getChannelData(0);for(let i=0;i<n;i++)a[i]=Math.random()*2-1;SFX.noise=b}
-    const t=AC.currentTime,src=AC.createBufferSource(),f=AC.createBiquadFilter(),g=AC.createGain();
-    src.buffer=SFX.noise;f.type='bandpass';f.frequency.value=650+450*p;f.Q.value=0.7;
-    g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.03+0.12*p,t+0.15);
-    g.gain.exponentialRampToValueAtTime(0.0001,t+d);
-    src.connect(f);f.connect(g);g.connect(AC.destination);src.start(t,Math.random()*1.5);src.stop(t+d+0.05);
-  },
   ignite:()=>{snd(220,0.35,'sawtooth',0.07,900);snd(1400,0.25,'triangle',0.05,500)},
   smash:()=>{snd(180,0.3,'sawtooth',0.18,50);snd(900,0.08,'square',0.1,300)},
   net:()=>snd(140,0.25,'sine',0.3,70),cord:()=>snd(320,0.4,'sine',0.25,1100),
@@ -611,9 +601,6 @@ function doHit(k,q,hand,mode,T,tag){
   }
   const perfect=q>0.88&&Math.abs(badRead)<0.21&&Math.abs(sideError)<100;
   heat(k,perfect);
-  // The crowd loves a smash and a clean stroke.
-  if(m==='smash'){fx('fxCheer',0.55+0.4*q);SFX.roar(0.3+0.3*q,0.9)}
-  else if(clean||k===1&&perfect&&(m==='loop'||m==='counter-loop'||m==='chop'))fx('fxCheer',0.35);
   fx('fxHit',k,S.jay?'jay':m,q,clean);if(NET.on)netHit(m,q,hand,false);
   afterHit(k);
   return perfect;
@@ -623,7 +610,7 @@ function doHit(k,q,hand,mode,T,tag){
 const FIREN=6,onFire=[0,0];
 function heat(k,perfect){
   const was=onFire[k];onFire[k]=perfect?Math.min(99,was+1):0;
-  if(onFire[k]===FIREN){SFX.ignite();fx('fxCheer',0.8);SFX.roar(0.5,1.1)}
+  if(onFire[k]===FIREN)SFX.ignite();
 }
 // Easter egg (Jay): 10 PERFECT hits in a row, each after moving with WASD, make the next hit special.
 const JAYN=10;let streak=0,wasd=false;

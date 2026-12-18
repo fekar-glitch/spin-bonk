@@ -118,8 +118,6 @@ const netMsgs={
     C.plan=null;C.hitDone=true;C.hand=m.h===-1?-1:1;C.swingT=0.12;C.sq=1;
     C.family=serve?mode:strokeFamilies[mode];C.mode=mode;
     if(!serve)onFire[1]=Math.round(clamp(nnum(m.f,99),0,99));
-    if(!serve&&mode==='smash'){fx('fxCheer',0.55+0.4*q);SFX.roar(0.3+0.3*q,0.9)}
-    else if(!serve&&q>0.88&&(mode==='loop'||mode==='counter-loop'||mode==='chop'))fx('fxCheer',0.35);
     if(!serve)beginRecovery(C,mode);
     C.stroke=mode;C.variant=variants.has(m.variant)?m.variant:'set';
     C.shot=!serve&&strokeName(m.style)
