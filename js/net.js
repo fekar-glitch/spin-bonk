@@ -94,7 +94,9 @@ function netStart(){
   Object.assign(NET.pos,{x:0,z:-2-ZX,vx:0,vz:0,at:0});
   $('room').classList.add('hide');$('on').textContent='';setPause(false);netNames();resetMatch();netClock();
 }
-function netNames(){document.querySelector('#b1 .nm').textContent=NET.on?'PRIJATELJ':'CPU';$('again').textContent=NET.on?'Revanša':'Igraj znova'}
+function netNames(){document.querySelector('#b1 .nm').textContent=NET.on?'PRIJATELJ':'CPU';$('again').textContent=NET.on?'Revanša':'Igraj znova';netPing()}
+// small connection light next to the friend's name: green fine, yellow noticeable, red slow
+function netPing(){const e=$('png');if(!e)return;e.classList.toggle('hide',!NET.on);if(!NET.on)return;const ms=Math.round(NET.rtt*1000);e.textContent=ms+' ms';e.className=ms<90?'ok':ms<180?'mid':'bad'}
 
 // ---------- connection ----------
 let netTry=0;
@@ -125,7 +127,7 @@ function netWire(c){
 }
 setInterval(()=>{
   if(!NET.conn||!NET.conn.open)return;
-  netSend({t:'ping',a:performance.now()});
+  netSend({t:'ping',a:performance.now()});netPing();
   if(performance.now()-NET.seen>8000)netEnd('Prijatelj se ne odziva, povezava je prekinjena.');
 },1000);
 const NETERR={'peer-unavailable':'Te sobe ni. Preveri kodo.','browser-incompatible':'Ta brskalnik ne podpira igre s prijateljem.'};
