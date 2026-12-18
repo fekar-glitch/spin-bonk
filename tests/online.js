@@ -5,7 +5,7 @@ const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,`${a} != ${b}`);
 
 function match(delay,lag=false){
   const pair=[13,44].map(seed=>client(seed,undefined,{lag})),queue=[],wire=[{},{}];
-  const due=[0,0];
+  const due=[0,0],tell=[-1,-1];
   let packet=0,dropped=0;
   const lengths=new Set(),styles=new Set(),hands=new Set();
   let tick=0,hits=0,serves=0,points=0;
@@ -39,7 +39,18 @@ function match(delay,lag=false){
       close(s.serveT.x,-other.S.serveT.x);close(s.serveT.z,-other.S.serveT.z);
       lengths.add(s.serveLength);serves++;
     }
+    if(m.t==='prep'&&m.m==='smash'&&tell[to]<0){
+      assert.equal(g.C.stroke,'smash');
+      assert.ok(m.left>=0.18&&m.left<=0.25);
+      tell[to]=tick;
+    }
     if(m.t==='hit'){
+      if(!m.s&&m.m==='smash'){
+        assert.ok(tell[to]>=0,'missing smash tell');
+        const lead=(tick-tell[to])*g.DT;
+        assert.ok(lead>=0.18&&lead<=0.27,'tell with jitter '+lead);
+        tell[to]=-1;
+      }
       hits++;
       assert.equal(s.last,1);
       assert.equal(s.serving,!!m.s);
@@ -111,7 +122,9 @@ function match(delay,lag=false){
   for(const g of pair){assert.equal(g.NET.on,false);assert.equal(g.S.phase,'menu')}
 }
 for(const delay of [1,8,24])match(delay);
-for(const delay of [12,24,36])match(delay,true);
+// Delay is one way in 240 Hz ticks. Cover 50/100/150/200/300 ms RTT,
+// plus 300 ms each way as a stress case.
+for(const delay of [6,12,18,24,36,72])match(delay,true);
 {
   // lag split: the friend's return starts 40 % of the round trip further along its path (at most 0.12 s), without crossing a bounce
   const g=client(7);g.run('netAhead=function(){return clamp(NET.rtt*0.4,0,0.12)}');g.NET.rtt=0.2;

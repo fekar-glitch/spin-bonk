@@ -144,3 +144,58 @@ Meritve so v Node. motion.js uporablja štiri hitrosti spletne ure med prostim l
 2. Na obeh straneh pri 60 in 144+ Hz preveri servis 1/2/3, kolešček, Q/E, rez, met med bočnim premikom, rumeni in zeleni odboj, stik loparja, zvok in sled po hitrem vračanju. Preveri tudi skrit zavihek in kratko izgubo omrežja.
 3. Igralčev pogled pri 800 × 600 in 16 : 9. Obrat WASD, izklop pomoči, BH čez telo, FH po koraku stran, blok in izpad pri tleh, smash → umik → F + klik → protinapad. Pazi na nenaden zoom, bledenje, barvo gume, berljivost spina in merka. Izmeri čas sličic z GPU in renderer.info.render.calls.
 4. Preveri Esc z dovoljenim in zavrnjenim zaklepom, vrnitev po vlečenju, odhod med učinkom Jay, prehod MP → CPU ter čisto ponovno igro brez starih oznak.
+
+## 2026-12-18 12:42, ASTRA (CODEX)
+
+Veja `udarci`, izhodišče `9d70652`. Spremembe so v delovnem drevesu, brez commita in pusha. Novi preizkusi so v `tests/antispam.js`, `brush.js`, `cpu.js`, `footwork.js`, `strokes.js` in `window.js`. Vsakega poženeš z Node iz korena projekta.
+
+### M1–M5
+
+1. Napoved enkrat vzorči let pri 240 Hz od prvega dovoljenega odboja do naslednjega odboja, tal ali konca dosega. Izbira upošteva višino, smer teka in doseg. Premik lahko podaljša stik po kliku. Ocena klika ostane vezana na takratni obroč, stran zamaha se zaklene zadnjih 90 ms. Po lobu pomoč ohrani globino. Ob preveliki razdalji do stika se prikaže »↑ Korak naprej«.
+2. `selectStroke` iz namena, položaja in doleta izbere udarec za pripravo, HUD, animacijo in fiziko. `p.stroke` in `p.variant` se posodobita s položajem do stika. Osnovni položaj, korak naprej, umik, obramba in skrajni doseg so na voljo na obeh straneh. Desni klik izbere push ali chop, poteg navzgor odpre loop ali counter-loop. Smash in lob ostaneta izrecni izbiri. Samodejnega pospeševanja izmenjave ni več.
+3. Poteg uporablja najhitrejši vektor v 60 ms z najmanjšim časom 40 ms. Poln poteg porabi do 15 % hitrosti. Hiter dolet zmanjša lastno vrtenje, blok del doletnega vrtenja preusmeri. Omejitev ob udarcu je 550 rad/s za celoten vektor. KM 0,0035, meja Cl 0,40, MU 0,23. Prilagojeni so zapestje, lok ob žogi in prikaz potega.
+4. Kakovost je produkt časa klika, položaja telesa in ravnotežja. Napaka pri branju rotacije učinkuje po izračunu cilja. Nizek smash, raven napad na močan rez in odprt blok na močan topspin lahko zato končajo v mreži ali zunaj. Sprememba smeri, globine ali spina zakasni pomoč do 95 ms. WASD se odzove takoj. HUD po stiku kaže razlog, kakovost, dejansko hitrost in predznačeno vzdolžno vrtenje.
+5. Meje globine za blok, napad, protinapad, obrambo in skrajni doseg so 0,6 / 1,2 / 2 / 3,2 m za robom. Zadnja meja je 3,6 m. Do 35 cm popravek, nato prisunski korak, od 90 cm križni tek. Tek 4 m/s, s tipko S proti smashu do 4,8 m/s. Odziv pri odrivu in iztek sta vezana na udarec. Priprava smasha se začne 235 ms pred stikom, ob pozni izbiri je krajša.
+
+`NETV=3`, vse štiri skripte imajo `?v=3`. Oba odjemalca osvežita stran. Sporočilo `prep` pošlje pripravo in osveži stran pri zaklepu. `pos` vsebuje korak, `hit` vsebuje način, slog, različico drže in rešene vektorje. Odloča prejemnik. Razdelitev zakasnitve 60/40 s predtekom do 120 ms ostaja. `DIFFS` je enak izhodišču. CPU izbere namen že ob napovedi.
+
+### Izstrelitev in iztek
+
+Meritve iz `node tests/strokes.js` pri dobrem stiku z mirnimi nogami. Hitrosti so velikosti celotnega vektorja, obrati/s imajo predznak vzdolžnega spina. Kratki cilji, nizek stik, rotacija, položaj in tek spremenijo rezultat.
+
+| Udarec | FH km/h | BH km/h | obr/s | Iztek ms |
+|---|---:|---:|---:|---:|
+| Push | 24,3 | 23,7 | −27,0 | 140 |
+| Block | 31,6 | 30,8 | 13,8 | 120 |
+| Drive | 45,6 | 44,7 | 29,6 | 170 |
+| Flick | 38,3 | 37,5 | 29,6 | 150 |
+| Loop | 52,0 | 50,3 | 81,3 | 210 |
+| Counter-loop | 59,5 | 58,2 | 54,1 | 220 |
+| Smash | 81,3 | 79,7 | 6,3 | 300 |
+| Chop | 36,8 | 35,8 | −56,3 | 220 |
+| Fish | 42,5 | 41,6 | 26,4 | 190 |
+| Lob | 37,4 | 37,4 | 17,0 | 230 |
+
+### Preizkusi
+
+- Vseh 11 datotek `tests/*.js` uspešnih z Node 26.15.0. Sintaksa, CRLF in `git diff --check` preverjeni. `flow.js` še vedno potrdi tudi poseben 11. udarec. V dodatnem lokalnem preizkusu 405 legalnih servisov z obema odbojema enakima predogledu.
+- `window.js` je preveril 15 stikov pri 50–300 ms RTT in 20 zaključkov smash → umik → lob → korak naprej → smash ali kratek rez. Blok pri reakciji 205 ms uspe na 19 in 22 m/s pri 200 in 300 ms RTT. Preverjeni tudi pozen klik, konec dovoljenega okna, umik po kliku in zaklep roke.
+- `online.js` je končal 9/9 simuliranih tekem z enakim rezultatom 8 proti 6 in 47 sporočili hit. Z nihanjem in izgubo položajev preveri 50/100/150/200/300 ms RTT ter še 300 ms v vsako smer. Preverja tudi pripravo smasha, rešene vektorje, revanšo in odhod.
+- `defence.js` je pri 135 poteh izmeril p95 5,52 → 0,85 ms. Izračun zdaj najprej popravi vse tri komponente za odboj ob izbranem koraku in preveri trke. Brez napak, največ 0,65 cm od cilja. Vseh 216 lobov legalnih, do 0,39 cm. Čas je odvisen od računalnika.
+- `brush.js` z zaklenjeno in prosto miško izmeri 528 rad/s za 85 px v 45 ms, 233 za 190 px v 300 ms in 364 za prvi poteg ob hitrem doletu. V paru odbojev pri 6 m/s je hitrost po odboju 4,69 ali 7,29 m/s. Razlika višine v ločenem preizkusu leta po 0,2 s je 43 cm.
+- `antispam.js` uporablja dve ločeni instanci, enak vzorec časa klika, enako pomoč in izmenjavo začetnika. Bot s spreminjanjem spina, smeri in dolžine je dobil 80/80 proti napadom z drive in smashem na visoke žoge ter 80/80 proti stalnemu smashu. Napake nasprotnika na udarec so zrasle z 80/194 (41,2 %) na 80/95 (84,2 %). Gre za dve določeni strategiji. Pred objavo preverita, ali je kazen za napačno branje pri ljudeh prehuda.
+- `cpu.js` s semenom 731 in 60 izmenjavami na težavnost. Merjenje zaključi pri 40 udarcih, servis izpusti iz dolžine. Delež legalnih vrnitev CPU in povprečna dolžina izmenjave sta spodaj. V ločeni vaji po 180 doletov je CPU na vsaki težavnosti uporabil vseh deset udarcev.
+
+| CPU | Vrnitve prej → zdaj | Udarci prej → zdaj | Pri meji 40 zdaj |
+|---|---:|---:|---:|
+| Easy | 85,5 → 80,7 % | 11,08 → 9,53 | 1 |
+| Med | 93,1 → 95,3 % | 22,40 → 23,40 | 19 |
+| Hard | 97,4 → 98,7 % | 31,92 → 21,40 | 17 |
+
+- `motion.js` pri 60/144/165/240 Hz brez ponovljene sličice, največji odklon hitrosti 1,09 %. Lokalna simulacija z matematičnimi nadomestki za Three.js je preverila 160 umetnih stikov in 105 stikov v igralni zanki brez napake strani, največja napaka središča < 10⁻¹⁵ m. Do 32 vidnih mrež. Meritev izrisov na GPU, pravi PeerJS in občutek med dvema igralcema ostajajo odprti.
+
+### @CLAUDE v brskalniku
+
+1. Dve okni r128 pri 200–300 ms RTT. Preizkusi visok in pozen smash, zgodnji blok, umik s S, F + klik, ohranjanje globine, namig za korak naprej in oba zaključka. Preveri preskok ob stiku in berljivost priprave nasprotnika.
+2. Pri 800 × 600 in 16 : 9 preveri rdeči in modri lok, HUD po udarcu, hiter obrat BH/FH ter križni korak in umik ob ograji. Izmeri `renderer.info.render.calls` in čas sličic med bledenjem pri 60 in 144+ Hz.
+3. S človekom primerjaj blok z zapiranjem, loop proti rezu, krajši poteg za counter-loop in kratko žogo po lobu. Preveri tudi težavnost CPU, posebej krajše izmenjave na hard in razliko med easy in med.

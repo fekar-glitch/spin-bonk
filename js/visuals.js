@@ -369,9 +369,9 @@ function showSpin(mark,position,top,side,scale){
   mark.position.copy(position);
   mark.quaternion.copy(cam.quaternion);
   mark.rotateZ(Math.atan2(-side,top));
-  mark.scale.setScalar(scale*(0.95+0.32*clamp(strength/420,0,1)));
+  mark.scale.setScalar(scale*(0.95+0.32*clamp(strength/550,0,1)));
   mark.material.color.set(top>60?0xff6548:top<-60?0x59caff:0xffe14d);
-  mark.material.opacity=clamp(0.25+strength/420,0,0.96);
+  mark.material.opacity=clamp(0.25+strength/550,0,0.96);
 }
 
 const TN=56,th=[];
@@ -631,7 +631,7 @@ function makeGuy(col,band,rotY){
     ink:cpu?athleteHullMaterial:athleteFadeMaterial(athleteHullMaterial),
     contact:new THREE.Vector3(),stride:0,runX:0,runZ:0,queue:0,prep:0,recoil:0,
     score:0,hopLeft:0,droop:0,serve:0,palmLift:0,swinging:false,contactSeen:false,
-    contactAt:0,contactPending:false,impact:null,prepHand:1,shotMode:'drive',prevSwing:-1,
+    contactAt:0,contactPending:false,impact:null,prepHand:1,variant:'set',shotMode:'drive',prevSwing:-1,
     service:false,serveTop:0,serveSide:0,stroke:'drive',lastShot:null,
     prevX:0,prevZ:0,vx:0,vz:0,leanX:0,leanZ:0,carryX:0,carryZ:0,feetReady:false};
   const skin=cpu?0xc88964:0xe9aa80,skinWarm=cpu?0xa95947:0xbc735a;
@@ -787,7 +787,7 @@ function fxHit(index,mode,q=1){
   gy.contact.set(ball.p.x,ball.p.y,ball.p.z);
   gy.contactPending=true;
   gy.service=mode==='serve';
-  gy.contactAt=index===0||mode==='serve'?0.12:0.13;
+  gy.contactAt=index===0||NET.on||mode==='serve'?0.12:0.13;
   gy.contactSeen=false;
   const jay=mode==='jay';
   gy.shotMode=jay?'smash':mode==='serve'?S.serveMode:mode;
@@ -803,7 +803,7 @@ function fxHit(index,mode,q=1){
     }
     gy.impact=s.rays;
     s.rays.position.copy(gy.contact);
-    s.rays.material.color.set(jay?0xffd343:strong?0xffab49:gy.shotMode==='slice'?0x86eaff:0xffefb2);
+    s.rays.material.color.set(jay?0xffd343:strong?0xffab49:gy.shotMode==='push'||gy.shotMode==='chop'||gy.shotMode==='slice'?0x86eaff:0xffefb2);
     s.rays.count=jay?22:Math.round((strong?9:5)+5*power);
   }
 }
@@ -839,7 +839,7 @@ const camBase=new THREE.Vector3(0,4.9,HL+3.35),look=new THREE.Vector3(0,TY,0.12)
 const tv=new THREE.Vector3(),eyeDirection=new THREE.Vector3(),ax=new THREE.Vector3(),trailCol=new THREE.Color();
 cam.position.copy(camBase);cam.lookAt(look);cam.updateMatrixWorld();
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
-const MODECOL={drive:0xffffff,slice:0x4fb8ff,smash:0xff2d55,lob:0x80e8ff};
+const MODECOL={drive:0xffffff,slice:0x4fb8ff,push:0x70dfff,chop:0x4fb8ff,block:0x7affcf,fish:0x86cfff,loop:0xff9358,'counter-loop':0xff6745,flick:0xffd164,smash:0xff2d55,lob:0x80e8ff};
 
 const modeLabels={};
 for(const name of Object.keys(MODECOL)){
@@ -849,7 +849,16 @@ for(const name of Object.keys(MODECOL)){
     modeLabels[name].push(prefix+title+side);
   }
 }
+const stepHint='↑ Korak naprej';
 const smashHints=modeLabels.drive.map(label=>label+' + SPACE');
+const brushLabels=new Map();
+for(const labels of [...Object.values(modeLabels),smashHints]){
+  for(const label of labels){
+    const bars=[];
+    for(let i=-3;i<=3;i++)bars.push(label+(i?(i>0?' ↑ ':' ↓ ')+'▮'.repeat(Math.abs(i)):''));
+    brushLabels.set(label,bars);
+  }
+}
 let shownMode='';
 function lookAtBall(gy){
   gy.head.worldToLocal(tv.copy(visualBall()));
@@ -865,7 +874,7 @@ function lookAtBall(gy){
 function poseSprings(){
   const bank={};
   for(const name of ('vx vz leanX leanZ queue serve palm lift prep recoil droop air hip height pitch yaw roll gaze '+
-    'pelvis shoulder elbow wrist overhead back grip guard low wide lob chop short top side wristX wristY wristZ x y z freeX freeY freeZ bend elbowX elbowY elbowZ').split(' ')){
+    'pelvis shoulder elbow wrist overhead back grip guard low wide lob chop short strideWidth retreat cross top side wristX wristY wristZ x y z freeX freeY freeZ bend elbowX elbowY elbowZ').split(' ')){
     bank[name]={x:NaN,v:0,goal:0};
   }
   return bank;
@@ -885,12 +894,19 @@ function visualBall(){return typeof ballR==='undefined'?ball.p:ballR}
 function stanceOffset(side,lunge,recoil){
   return side*(0.383+recoil*0.035)+lunge*(side*lunge>0?0.245:-0.025);
 }
-function poseFeet(gy,px,pz,dir,dt,speed,run,lunge,recoil,air,cheer,remote){
+function poseFeet(gy,px,pz,dir,dt,speed,run,lunge,recoil,air,cheer,remote,p){
+  const retreat=spring(gy.springs.retreat,p.step==='runback'?run:0,32,dt);
+  const cross=spring(gy.springs.cross,p.step==='crossover'?clamp(Math.abs(gy.runX)/3,0,1):0,30,dt);
+  const width=spring(gy.springs.strideWidth,p.band==='block'?0.85:p.band==='defence'?1.1:1,32,dt);
+  // The trailing shoe passes in front of the planted shoe. Narrow the
+  // stance to run backwards.
+  const spreadScale=width-0.44*retreat-0.74*cross;
+  const stagger=0.073+0.12*retreat+0.14*cross;
   const distance=Math.hypot(px-gy.prevX,pz-gy.prevZ);
   const reset=!gy.feetReady||distance>0.42;
   gy.prevX=px;gy.prevZ=pz;gy.feetReady=true;
   const travel=reset?0:remote?Math.min(distance,speed*dt):distance;
-  gy.stride=(gy.stride+travel/0.96)%1;
+  gy.stride=(gy.stride+travel/(0.92+0.26*cross+0.32*retreat))%1;
   const lead=Math.min(0.215,speed*0.08)/Math.max(speed,0.01);
   const moveX=gy.runX*lead,moveZ=gy.runZ*lead;
   const baseX=px*dir,baseZ=pz*dir;
@@ -900,8 +916,8 @@ function poseFeet(gy,px,pz,dir,dt,speed,run,lunge,recoil,air,cheer,remote){
   if(!reset&&!gy.legs[0].inSwing&&!gy.legs[1].inSwing){
     for(let i=0;i<2;i++){
       const side=2*i-1,leg=gy.legs[i];
-      const dx=baseX+stanceOffset(side,lunge,recoil)-leg.plantX;
-      const dz=baseZ+side*0.073-leg.plantZ;
+      const dx=baseX+stanceOffset(side,lunge,recoil)*spreadScale-leg.plantX;
+      const dz=baseZ+side*stagger-leg.plantZ;
       const gap=Math.hypot(dx,dz),ahead=Math.hypot(dx+moveX,dz+moveZ);
       const moving=speed>=0.55&&travel>0;
       const need=moving?ahead:gap;
@@ -912,8 +928,8 @@ function poseFeet(gy,px,pz,dir,dt,speed,run,lunge,recoil,air,cheer,remote){
   }
   for(let i=0;i<2;i++){
     const side=2*i-1,leg=gy.legs[i];
-    const spread=stanceOffset(side,lunge,recoil);
-    const neutralX=baseX+spread,neutralZ=baseZ+side*0.073;
+    const spread=stanceOffset(side,lunge,recoil)*spreadScale;
+    const neutralX=baseX+spread,neutralZ=baseZ+side*stagger;
     if(reset){
       leg.plantX=leg.stepX=neutralX;
       leg.plantZ=leg.stepZ=neutralZ;
@@ -923,11 +939,11 @@ function poseFeet(gy,px,pz,dir,dt,speed,run,lunge,recoil,air,cheer,remote){
     // Each half stride moves one foot. A short recovery step finishes a
     // partial stride at rest, without interpolating the supporting foot.
     if(i===nextFoot){
-      const adjust=speed<0.55;
+      const adjust=p.step==='adjust'||speed<0.55;
       leg.inSwing=true;leg.stepX=fx;leg.stepZ=fz;leg.phase=0;
       leg.startYaw=leg.yaw;
-      leg.rate=adjust?8.5:Math.max(8.5,speed/0.36);
-      leg.height=adjust?0.032:0.042+0.064*run;
+      leg.rate=adjust?10:Math.max(8.5,speed/(0.36+0.05*retreat));
+      leg.height=adjust?0.032:0.046+0.048*run+0.043*cross+0.032*retreat;
     }
     if(leg.inSwing){
       leg.phase=Math.min(1,leg.phase+dt*leg.rate);
@@ -935,7 +951,7 @@ function poseFeet(gy,px,pz,dir,dt,speed,run,lunge,recoil,air,cheer,remote){
       fx=leg.stepX+(neutralX+moveX-leg.stepX)*mix;
       fz=leg.stepZ+(neutralZ+moveZ-leg.stepZ)*mix;
       lift=Math.sin(u*Math.PI)**2*leg.height;
-      leg.yaw=leg.startYaw+(side*0.22+gy.runX*0.08-leg.startYaw)*mix;
+      leg.yaw=leg.startYaw+(side*0.22+gy.runX*(0.08+0.11*cross)-leg.startYaw)*mix;
       if(u===1)leg.inSwing=false;
     }
     leg.plantX=fx;leg.plantZ=fz;
@@ -952,14 +968,6 @@ function poseFeet(gy,px,pz,dir,dt,speed,run,lunge,recoil,air,cheer,remote){
 // Shift the same release through the joints in 30 ms increments.
 function strokeTurn(t,delay){
   return 2*poseEase((t+0.16-delay)/0.16)-1;
-}
-function visualStroke(mode,x,y,z,depth,retreat,pace){
-  if(mode==='smash'||mode==='lob'||mode==='block'||mode==='defend'||mode==='low'||mode==='stretch')return mode;
-  if(y<TY-0.12)return 'low';
-  if(Math.abs(x)>0.66||z>0.72)return 'stretch';
-  if(mode==='slice'||mode==='chop')return 'chop';
-  if(depth<0.6&&pace>11&&retreat>-0.5)return 'block';
-  return retreat>1||depth>1.5?'defend':'drive';
 }
 function animateGuy(p,index,dt){
   const gy=p.guy,player=index===0,dir=player?-1:1;
@@ -998,32 +1006,26 @@ function animateGuy(p,index,dt){
 
   if(serving)gy.shotMode=toss?S.serveMode:'drive';
   else if(guide){
-    gy.shotMode=player?(queued?p.q.mode:curMode()):p.mode||'drive';
-    if(gy.shotMode==='smash'&&guide.y<TY+0.42)gy.shotMode='drive';
+    gy.shotMode=p.stroke;
   }else if(!active&&!guide)gy.shotMode='drive';
 
   const highBall=guide&&guide.y>TY+0.42;
-  const prep=guide||toss?poseEase(1-remaining/(toss?0.33:player||highBall?0.34:0.24)):0;
+  const smashPrep=guide&&gy.shotMode==='smash';
+  const prep=smashPrep?poseEase((TELEGRAPH-remaining)/0.105):
+    guide||toss?poseEase(1-remaining/(toss?0.33:player||highBall?0.34:0.24)):0;
   gy.prep=spring(sp.prep,prep,62,dt);
   gy.recoil=spring(sp.recoil,prep*poseEase(remaining/0.115)*(0.30+gy.queue*0.70),65,dt);
   // S.rt restarts after each hit. Consume the new descriptor once at impact.
   if(toss||gy.contactPending&&gy.service){
     gy.prepHand=1;gy.stroke='drive';
   }else if(guide||gy.contactPending){
-    const hit=gy.contactPending?gy.contact:guide;
-    const x=(hit.x-px)*dir,z=(hit.z-pz)*dir;
-    const shot=gy.contactPending&&p.shot!==gy.lastShot?p.shot:null;
-    if(gy.contactPending)gy.lastShot=p.shot;
-    const hint=player?S.pHint:p.hand;
-    gy.prepHand=shot?.side==='bh'?-1:shot?.side==='fh'?1:
-      gy.contactPending||!hint?(x>-0.08?-1:1):hint;
-    // At impact velocity is already outgoing. Keep the incoming block read.
-    const pace=gy.contactPending?(gy.stroke==='block'?12:0):Math.hypot(ball.v.x,ball.v.z);
-    gy.stroke=shot?.style||visualStroke(gy.shotMode,x,hit.y,z,Math.abs(pz)-HL,-gy.runZ,pace);
+    gy.prepHand=p.hand;
+    gy.stroke=p.stroke;
+    gy.variant=p.variant;
   }
   const hand=gy.prepHand,forehand=hand===1;
   if(active&&!gy.contactPending&&(!gy.swinging||p.swingT+DT<gy.prevSwing)){
-    gy.contactAt=player||S.serving?0.12:0.13;
+    gy.contactAt=player||remote||S.serving?0.12:0.13;
     gy.contactSeen=false;
   }
   gy.prevSwing=p.swingT;
@@ -1046,12 +1048,7 @@ function animateGuy(p,index,dt){
       const age=Math.max(0,p.swingT-gy.contactAt-DT);
       gy.contact.set(b.x-ball.v.x*age,b.y-ball.v.y*age-0.5*G*age*age,b.z-ball.v.z*age);
       if(S.serving)gy.shotMode=S.serveMode;
-      else if(!player){
-        // CPU picks its mode on the contact tick. Recover it from the
-        // outgoing topspin when the rules only expose the resulting shot.
-        const top=(ball.w.x*ball.v.z-ball.w.z*ball.v.x)/(Math.hypot(ball.v.x,ball.v.z)||1);
-        gy.shotMode=top<0?'slice':top<95?'smash':'drive';
-      }
+      else gy.shotMode=p.stroke;
     }else if(!guide&&!toss&&S.last!==index){
       gy.contact.set(px-hand*dir*0.42,TY+0.29,pz+dir*0.34);
     }
@@ -1068,32 +1065,33 @@ function animateGuy(p,index,dt){
   gy.hopLeft=Math.max(0,gy.hopLeft-dt);
   gy.droop=spring(sp.droop,visualPointWinner===1-index?1:0,21,dt);
   const cheer=Math.sin(Math.PI*gy.hopLeft/0.76)**2;
-  const recovery=afterContact&&!firstContact?clamp((p.swingT-gy.contactAt-DT)/(SW-gy.contactAt-DT),0,1):0;
+  const duration=(gy.service?SW-gy.contactAt:p.recovery)-DT;
+  const recovery=afterContact&&!firstContact?clamp((p.swingT-gy.contactAt-DT)/duration,0,1):0;
   // The hips lead, then the shoulder and wrist follow. A small reverse
   // pulse settles the racket without resetting any angular velocity.
   const finish=Math.sin(Math.PI*clamp(recovery/0.95,0,1))**2
     -0.07*Math.sin(Math.PI*poseEase((recovery-0.84)/0.16))**2;
   const strike=afterContact?1-poseEase((recovery-0.18)/0.82):gy.prep;
-  const clock=afterContact?recovery*(SW-gy.contactAt-DT):-remaining;
+  const clock=afterContact?recovery*duration:-remaining;
   // Coil before the racket approaches the predicted hit, even on a short CPU return.
   const coil=guide&&gy.shotMode==='drive'?poseEase((0.37-remaining)/0.20):prep;
   const load=afterContact?1-poseEase((recovery-0.42)/0.58):coil;
   const service=toss||afterContact&&gy.service;
-  const compact=spring(sp.short,service?1:0,60,dt);
+  const compact=spring(sp.short,service?1:gy.stroke==='flick'?0.68:gy.stroke==='push'?0.60:0,60,dt);
   const back=spring(sp.back,forehand?0:1,55,dt);
-  // The CPU only decides at impact. Raise its guard for a possible smash.
   const style=service?'serve':guide||active?gy.stroke:'drive';
-  const high=!player&&highBall&&style==='drive';
-  const overhead=spring(sp.overhead,style==='smash'?1:high?0.76:0,55,dt);
-  const guard=spring(sp.guard,style==='block'?1:style==='defend'?0.62:0,48,dt);
+  const loop=style==='loop'||style==='counter-loop';
+  const overhead=spring(sp.overhead,style==='smash'&&(!guide||remaining<=TELEGRAPH)?1:0,55,dt);
+  const guard=spring(sp.guard,style==='block'?1:style==='push'?0.58:
+    gy.variant==='back'?0.36:gy.variant==='defensive'?0.26:0,48,dt);
   // Reach and height also shape smashes and lobs, independent of shot type.
   const reaching=guide||afterContact;
   const drop=reaching?poseEase((TY+0.04-gy.contact.y)/0.28):0;
   const extension=reaching?poseEase((Math.max(Math.abs(gy.contact.x-px),(gy.contact.z-pz)*dir-0.06)-0.55)/0.35):0;
-  const low=spring(sp.low,style==='low'?1:drop,48,dt);
-  const wide=spring(sp.wide,style==='stretch'?1:extension,48,dt);
-  const lob=spring(sp.lob,style==='lob'?1:0,48,dt);
-  const chop=spring(sp.chop,style==='chop'?1:0,48,dt);
+  const low=spring(sp.low,drop,48,dt);
+  const wide=spring(sp.wide,gy.variant==='emergency'&&reaching?1:extension,48,dt);
+  const lob=spring(sp.lob,style==='lob'?1:style==='fish'?0.47:0,48,dt);
+  const chop=spring(sp.chop,style==='chop'?1:style==='push'?0.5:0,48,dt);
   const power=Math.max(0.12,1-0.81*guard-0.42*wide-0.28*low);
   const release=clock-0.27*Math.min(0,clock)*(1-back)*(1-compact)*(1-overhead);
   const torque=hand*load*(forehand?1:0.40)*(1-0.60*compact)*power;
@@ -1102,20 +1100,20 @@ function animateGuy(p,index,dt){
   const elbow=spring(sp.elbow,load*strokeTurn(clock,0.06),82,dt);
   const wrist=spring(sp.wrist,hand*load*strokeTurn(clock,0.09)*power,60,dt);
   const recoil=gy.recoil*power;
-  const slice=style==='chop'||gy.shotMode==='slice'?1:0,smash=style==='smash'?1:0;
+  const slice=style==='chop'||style==='push'||gy.shotMode==='slice'?1:0,smash=style==='smash'?1:0;
   // Preview the queued brush, then blend in the spin resolved by physics.
   // Serve skips doHit, so sample its angular velocity once before the bounce.
   if(firstContact&&service){
-    gy.serveTop=clamp((ball.w.x*ball.v.z-ball.w.z*ball.v.x)/(260*Math.hypot(ball.v.x,ball.v.z)||1),-1,1);
-    gy.serveSide=clamp(ball.w.y/260,-1,1);
+    gy.serveTop=clamp((ball.w.x*ball.v.z-ball.w.z*ball.v.x)/(500*Math.hypot(ball.v.x,ball.v.z)||1),-1,1);
+    gy.serveSide=clamp(ball.w.y/350,-1,1);
   }
   const preview=service?(slice?-170:gy.shotMode==='smash'?135:90):
-    slice?-260:smash?50:style==='lob'?95:300;
-  const brushed=queued?brushedTop(gy.shotMode,preview,-dragAmt(p.q.dy)*300):preview;
+    baseSpin(style,1,guide?.top||0);
+  const brushed=queued?brushedTop(gy.shotMode,preview,p.q.lift*300):preview;
   const top=spring(sp.top,afterContact?(service?gy.serveTop:p.spinT):
-    clamp(brushed/260,-1,1),66,dt);
+    clamp(brushed/500,-1,1),66,dt);
   const sideSpin=spring(sp.side,afterContact?(service?gy.serveSide:p.spinS)??0:
-    toss?S.serveSpin/260:queued?clamp(brushSide(p.q)/260,-1,1):0,66,dt);
+    toss?S.serveSpin/350:queued?clamp(brushSide(p.q)/350,-1,1):0,66,dt);
   const launch=player?1:poseEase(recovery/0.30);
   const jump=poseEase((gy.contact.y-TY-0.42)/0.6)*(1-0.55*wide);
   const air=spring(sp.air,smash*jump*(afterContact?launch*(1-recovery**2):poseEase((0.18-remaining)/0.18)*gy.prep),48,dt);
@@ -1126,7 +1124,7 @@ function animateGuy(p,index,dt){
   const drive=(1-back)*(1-compact)*(1-overhead)*poseEase((top+0.36)/0.65)*power*(1-lob);
   const attack=back*(1-guard)*(1-wide)*(1-low)*(1-lob)*(1-chop)*(1-compact);
   const transfer=drive*Math.max(0,pelvis)+attack*power*(0.62+0.26*poseEase(gy.runZ/2))*Math.max(0,elbow);
-  const depth=0.018+0.082*transfer+0.065*wide*strike-guard*finish*0.06;
+  const depth=0.018+(gy.variant==='forward'?0.13:0.082)*transfer+0.065*wide*strike-guard*finish*0.06;
   const breath=Math.sin(time*5.2+index)*0.014*(1-run);
   const bob=Math.cos(gy.stride*athleteTau*2)*0.016*run;
   const hop=cheer*0.20+air*0.27;
@@ -1159,7 +1157,7 @@ function animateGuy(p,index,dt){
   const tuck=back*(1-compact)*(1-overhead);
   const set=poseEase(wind)*Math.max(drive+tuck,lob,chop);
   const setX=gy.torso.position.x-0.47+0.66*back+0.10*tuck+0.075*attack;
-  const setY=hipY-0.18+0.44*back+chop*(0.68-0.33*back)-lob*back*0.32;
+  const setY=hipY-(loop?0.27:0.18)+0.44*back+chop*(0.68-0.33*back)-lob*back*0.32;
   const setZ=0.025+0.39*back-0.10*attack;
   const across=(0.32-contactX)*(1-back)-(0.29+0.10*transfer)*back;
   const highFinish=drive*finish;
@@ -1171,7 +1169,7 @@ function animateGuy(p,index,dt){
       +finish*(full*across+gy.carryX)+highFinish*(0.17-targetX-across),55,dt),
     spring(sp.y,targetY+(setY-targetY)*set+(1-set)*wind*(0.05-top*0.22)+lift*0.88
       +(finish-highFinish)*full*(0.15+top*0.26-overhead*0.50-0.08*tuck-chop*0.30+low*0.22
-        +lob*(hipY+0.83-targetY-0.26*top))+highFinish*(hipY+0.703-targetY),55,dt),
+        +lob*(hipY+0.83-targetY-0.26*top))+highFinish*(hipY+(loop?0.845:0.703)-targetY),55,dt),
     spring(sp.z,targetZ+(setZ-targetZ)*set-(1-set)*wind*full*(0.51-0.46*back+overhead*(0.68+0.46*back))
       +finish*(full*(0.08+0.16*back+0.16*Math.max(0,-top))+gy.carryZ-guard*0.09)+highFinish*(0.43-targetZ),55,dt)
   );
@@ -1187,11 +1185,11 @@ function animateGuy(p,index,dt){
   const u=clamp(clock/0.085,-1,1);
   const brush=u*(1-u*u)**2*load*power;
   gy.arm.position.x+=brush*(0.19*sideSpin+0.23*compact);
-  gy.arm.position.y+=brush*(0.25*top-0.22*overhead-0.12*compact+0.32*lob-0.16*chop);
+  gy.arm.position.y+=brush*((style==='flick'?0.46:loop?0.36:0.25)*top-0.22*overhead-0.12*compact+0.32*lob-0.16*chop);
   gy.arm.position.z+=brush*(0.09+0.16*back*(1-guard));
   // Local +Z is the face normal. Positive X rotation closes it (normal down).
   paddleEuler.set(
-    spring(sp.wristX,-0.10*(1-strike)+0.49*top*strike-0.50*wind*overhead
+    spring(sp.wristX,-0.10*(1-strike)+0.58*top*strike-0.50*wind*overhead
       +0.53*overhead*finish-compact*0.28*finish-strike*(0.54*lob+0.32*low),42,dt),
     spring(sp.wristY,-0.25*(1-strike)+0.39*sideSpin*strike,44,dt)+0.56*wrist,
     spring(sp.wristZ,0.46-(0.26+back*1.03)*strike+wind*(0.65-back*1.03)*(1-overhead)
@@ -1204,7 +1202,7 @@ function animateGuy(p,index,dt){
   gy.arm.quaternion.rotateTowards(paddleGoal,15*dt);
 
   const bend=spring(sp.bend,forehand?1.12:0.68,42,dt)-0.25*elbow;
-  poseFeet(gy,px,pz,dir,dt,speed,run,lunge,recoil,air,cheer,remote);
+  poseFeet(gy,px,pz,dir,dt,speed,run,lunge,recoil,air,cheer,remote,p);
   for(let i=0;i<2;i++){
     const side=2*i-1,leg=gy.legs[i],limb=gy.arms[i];
     leg.hip.set(side*0.087*Math.cos(0.54*pelvis),hipY-0.018,depth-0.043-side*0.087*Math.sin(0.54*pelvis));
@@ -1390,7 +1388,7 @@ function render(dt){
   groundFeet();
   // reticle + mode
   const ready=S.phase==='rally'&&S.last===1&&S.pHit&&!P.hitDone;
-  const mode=S.phase==='toss'?S.serveMode:playableMode(P.q?.mode||curMode(),ready?S.pHit:null);
+  const mode=S.phase==='toss'?S.serveMode:ready?P.stroke:curMode();
   const live=S.phase!=='menu'&&S.phase!=='over';
   const serving=S.phase==='serve'&&S.server===0;
   const preview=S.phase==='toss'&&S.server===0&&S.preview;
@@ -1404,15 +1402,16 @@ function render(dt){
   reticle.position.set(aim.x,TY+0.004,depth);
   const rs=1+Math.sin(time*6)*0.08;reticle.scale.set(rs,rs,rs);retM.color.set(MODECOL[mode]);
   const side=preview?preview.w.y:brushSide(P.q);
-  const drag=ready&&P.q?-dragAmt(P.q.dy)*300:0;
+  const drag=ready&&P.q?P.q.lift*300:0;
   if(reticle.visible&&(ready||serving)){
     showSpin(brushMark,reticle.position,drag,-side,2.1);
     brushMark.position.y+=0.012;
   }else brushMark.visible=false;
   const spin=Math.sign(side);
-  const labels=ready&&!P.q&&S.pHit.y>TY+0.42&&mode==='drive'?smashHints:modeLabels[mode];
+  const labels=ready&&!P.q&&S.pHit.y>TY+0.44&&S.pHit.top>-80&&mode==='drive'?smashHints:modeLabels[mode];
   let label=labels[(ready?(S.pHint>0?6:3):0)+1+spin];
-  if(Math.abs(drag)>10)label+=(drag>0?' ↑ ':' ↓ ')+'▮'.repeat(Math.ceil(Math.abs(drag)/100));
+  if(Math.abs(drag)>10)label=brushLabels.get(label)[3+Math.sign(drag)*Math.ceil(Math.abs(drag)/100)];
+  if(ready&&S.pHit.stepIn&&P.z-S.pHit.z>1.12)label=stepHint;
   if(label!==shownMode){$('md').textContent=label;shownMode=label}
   updateCrowd(dt);
   if(msgT>0){msgT-=dt;if(msgT<=0)$('msg').style.opacity=0}
