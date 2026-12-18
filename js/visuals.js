@@ -909,6 +909,21 @@ function cueText(id,value){
   const el=$(id);
   if(el.textContent!==value)el.textContent=value;
 }
+// Forecast to the left of the player, hit result to the right, both on the
+// floor below the near table edge, so the table itself stays clean.
+let hudX=-1,hudY=-1;
+function placeHud(dt){
+  const edge=tv.set(0,TY,HL).project(cam),tableY=(1-edge.y)/2*innerHeight;
+  tv.set(P.rx??P.x,0.55,P.rz??P.z).project(cam);
+  const px=(1+tv.x)/2*innerWidth,py=Math.max((1-tv.y)/2*innerHeight,tableY+18);
+  const k=hudX<0?1:Math.min(1,dt*9);
+  hudX+=(px-hudX)*k;hudY+=(Math.min(py,innerHeight-150)-hudY)*k;
+  const deck=$('deck'),pop=$('pop');
+  const dl=clamp(hudX-80-deck.offsetWidth,12,innerWidth-deck.offsetWidth-12);
+  deck.style.transform='translate('+Math.round(dl)+'px,'+Math.round(hudY)+'px)';
+  pop.style.left=Math.round(clamp(hudX+80,12,innerWidth-pop.offsetWidth-12))+'px';
+  pop.style.top=Math.round(hudY)+'px';
+}
 function showForecast(h,r){
   const out=$('outSpin'),inc=$('inSpin');
   out.hidden=inc.hidden=!h;
@@ -1507,6 +1522,7 @@ function render(dt){
     brushMark.position.y+=0.012;
   }else brushMark.visible=false;
   showForecast(pickup,forecast);
+  placeHud(dt);
   const lead=P.q?.lead??(pickup?pickup.t-S.rt:0);
   const timing=lead>0.42?'prezgodaj':lead<0.06?'pozno':'pravočasno';
   cueText('md',ready?(S.pHint>0?'FH':'BH')+' · '+timing:
