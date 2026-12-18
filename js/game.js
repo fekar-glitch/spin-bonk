@@ -471,6 +471,7 @@ function doHit(k,q,hand,mode,T,tag){
   if(hand<0)hs*=0.97;
   const transfer=1-0.65*strain;
   hs=hs*(1-0.28*strain)+0.35*momentum*transfer;
+  if(m==='smash')hs=Math.min(hs,24.6); // full smash tops out near 90 km/h for everyone
   const curve=k===0?S.drag?.s??sideIn()*230:rnd(-1,1)*DIFF().q*170-hand*25;
   const brush=Math.min(1,Math.hypot(lift,curve/360));
   const pressure=clamp((hv-6)/6,0,1);
