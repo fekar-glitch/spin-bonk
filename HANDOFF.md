@@ -113,3 +113,34 @@ Append entries at the bottom. Format: `## YYYY-MM-DD HH:MM, WHO` then what chang
 - Primerjava izhodišča in sprememb v Node s semenom 731. aim.js in spin.js zaokrožita cm. aim.js pri oznaki 60 px spreminja le mouse, zato sem preveril tudi osem primerov pointerdown → pointermove → pointerup z zaklenjeno in prosto miško. Smer rotacije in cilj pravilna. Dodatnih 2.500 naključnih servisov je bilo legalnih, oba odboja sta se vedno ujemala s predogledom. Pri 96 sintetičnih stikih (8 slogov × FH/BH × oba lika × 3 frekvence) je bilo lice pravilno, napaka pod 10⁻¹⁵ m.
 - `node tests/online.js` uspešen. Ločen preizkus dveh odjemalcev s simuliranim kanalom, enosmerno 50/100/150 ms in nihanjem ±4 korake, je preveril še napredovanje žoge pred prikazom. Vsi trije dvoboji 8:6 / 6:8, po 47 sporočil hit. `node --check` uspešen za vseh 17 datotek JS in `git diff --check` brez napak.
 - @CLAUDE Preveri še pravo igro v WebGL r128, posebej bledenje, lok ob žogi, čitljivost merka pri 800 × 600 in čas sličice z GPU. Dostop do Brave ni bil odobren, Chrome in Edge brez okna sta obstala, CDN za r128 ni bil dosegljiv. Uporabil sem lokalno matematiko Three.js r170 in programski izris geometrije iz igralčeve kamere ter osmih drž. Primerjava barv, oglišč in matrik združenih delov z izvorno hierarhijo je bila brez razlik, tudi pri odprti dlani. Število izrisov je ocena iz vidnih objektov prizora. Meritev časa zajema 40 s simulacije pri posamezni frekvenci, brez dejanskega WebGL, DOM in zvoka.
+
+## 2026-12-18 02:43, CODEX
+
+Zaključni pregled na `polish-feel`, izhodišče `2f2d8c1`. Pregledal sem zadnjih osem commitov in spremembe od `79b25fd`. Primerjava z izhodiščem potrjuje enake DIFFS, planCpu, moveCpu in cpuHit. Brez commita, pusha ali objave. V lokalno izključeni mapi sta dodana razdelek z viri v .claude/ANALIZA.md in deset razvrščenih idej v .claude/IDEJE.md.
+
+- Pri počasnejšem spletnem letu izris in sled upoštevata del koraka žogine ure. V net.js je bil poseg potreben tudi zaradi napačne zakasnitve servisa, spina zapestja po časovnem premiku, zaklenjenih gumbov po odhodu in prehitre prošnje za revanšo. Čakanje na odprtje povezave ima časovno omejitev. Po izgubi povezave lahko znova odpreš sobo. Samodejnega nadaljevanja prekinjene tekme ni. Sporočila in NETV 2 ostajajo enaki, vse štiri skripte imajo svež ključ predpomnilnika `?v=2.1`.
+- Ob neuspelem prvem poskusu iz globine ali tik za mrežo je igralcu na voljo rezervni izračun leta do višine mize. Zahteva dejanski legalen odboj. Pri zelo oddaljenem nizkem stiku lahko okrepi vodoravni del udarca ali omili spin. Običajna pot ohrani prenos zagona. Klik za smash, ki se zaradi umika spremeni v drive, ne izgubi še kakovosti. Popravljeni so tudi merjenje loba, priprava obrambe, moč pri izpadu, zvok in kader pri nizkem ali širokem stiku.
+- Prehod iz globine k servisu poteka med prikazom točke. Nova tekma poravna fizično in izrisano lego. Esc pojasni, da MP teče naprej. Meni sprosti miško tudi po zakasnelem dovoljenju in odstrani ostanke Jayevih učinkov. Zgrešena vrnitev prekine niz tudi ob hitrem drugem odboju.
+
+| Preizkus | Pred | Po |
+|---|---:|---:|
+| motion.js, največji odklon vodoravne hitrosti izrisa pri 60 / 144 / 165 / 240 Hz | 37,03 / 82,35 / 82,32 / 100 % | 1,09 / 0,55 / 0,53 / 0,85 % |
+| motion.js, ponovljena lega pri 240 Hz | 61 | 0 |
+| defence.js, 135 zahtevnih poti, napake / p95 časa izračuna | 17 / 41,29 ms | 0 / 5,88 ms |
+| defence.js, 216 lobov iz globine, napake / največji odklon legalnih | 66 / 160,71 cm | 0 / 0,70 cm |
+| aim.js, 2.400 udarcev, zgrešeni / p90 zeleno | 0 % / 1 cm | 0 % / 1 cm |
+| aim.js, p90 prezgodnji drive / rez | 3 / 2 cm | 3 / 2 cm |
+| spin.js, 1.500 udarcev, zgrešeni / p90 v vseh 6 skupinah | 0,0 % / 1 cm | 0,0 % / 1 cm |
+| serve.cjs, 405 servisov, napake / največji odklon | 0 / 0,50 cm | 0 / 0,50 cm |
+| online.js, zaključeni dvoboji | 3/3 | 6/6, vsi 8 : 6 in 6 : 8 |
+
+Meritve so v Node. motion.js uporablja štiri hitrosti spletne ure med prostim letom. defence.js testira rešitev po izbiri cilja, brez raztrosa zaradi slabe priprave. Časi so odvisni od računalnika. aim.js in spin.js zaokrožita cm in odstotke. Ponovljena sta bila s semenom 731 in brez fiksnega semena. Ločeno je uspelo osem kombinacij smeri potega s prosto in zaklenjeno miško.
+
+`node tests/online.js` ohranja izvirne primerjave in doda enosmernih 50/100/150 ms, nihanje ±4 korake, 698/712/736 izpuščenih sporočil pos, delujoči netAhead, revanšo in odhod. Po 47 hit na dvoboj. `node tests/flow.js` preveri povezavo #soba, prehod nazaj v sobo, lokalno pavzo, spletni meni, zapoznel zaklep, CPU tekmo do konca brez vračanja, ponovno igro in Jay samo ob 11. udarcu. Z nadomestki za Three.js 96 sintetičnih stikov brez izmerjene napake, 114 stikov v zanki brez napačne strani. `node --check` je uspel za vseh 20 JS, `git diff --check` brez napak.
+
+@CLAUDE Pred objavo še v brskalniku. Dostop do Brave je bil zavrnjen, brskalniški vmesnik ni bil na voljo. Preizkusi uporabljajo simuliran kanal, DOM in matematične nadomestke. FPS na GPU ter dejanska povezava PeerJS ostajata nepreverjena.
+
+1. Dve okni oziroma napravi. Ustvari sobo, kopiraj povezavo, pridruži se prek #soba in ročno. Preveri napačno in polno sobo, prekinitev med čakanjem, odhod sredi točke, novo sobo brez osvežitve ter revanšo pred iztekom drugega števca. Preveri začetnika in lučko zakasnitve.
+2. Na obeh straneh pri 60 in 144+ Hz preveri servis 1/2/3, kolešček, Q/E, rez, met med bočnim premikom, rumeni in zeleni odboj, stik loparja, zvok in sled po hitrem vračanju. Preveri tudi skrit zavihek in kratko izgubo omrežja.
+3. Igralčev pogled pri 800 × 600 in 16 : 9. Obrat WASD, izklop pomoči, BH čez telo, FH po koraku stran, blok in izpad pri tleh, smash → umik → F + klik → protinapad. Pazi na nenaden zoom, bledenje, barvo gume, berljivost spina in merka. Izmeri čas sličic z GPU in renderer.info.render.calls.
+4. Preveri Esc z dovoljenim in zavrnjenim zaklepom, vrnitev po vlečenju, odhod med učinkom Jay, prehod MP → CPU ter čisto ponovno igro brez starih oznak.

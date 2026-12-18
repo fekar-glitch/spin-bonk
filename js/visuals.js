@@ -958,9 +958,8 @@ function visualStroke(mode,x,y,z,depth,retreat,pace){
   if(y<TY-0.12)return 'low';
   if(Math.abs(x)>0.66||z>0.72)return 'stretch';
   if(mode==='slice'||mode==='chop')return 'chop';
-  if(depth>1.5&&retreat>0.45)return 'lob';
-  if(retreat>1||depth>1.45)return 'defend';
-  return depth<0.7&&pace>11?'block':'drive';
+  if(depth<0.6&&pace>11&&retreat>-0.5)return 'block';
+  return retreat>1||depth>1.5?'defend':'drive';
 }
 function animateGuy(p,index,dt){
   const gy=p.guy,player=index===0,dir=player?-1:1;
@@ -1095,7 +1094,7 @@ function animateGuy(p,index,dt){
   const wide=spring(sp.wide,style==='stretch'?1:extension,48,dt);
   const lob=spring(sp.lob,style==='lob'?1:0,48,dt);
   const chop=spring(sp.chop,style==='chop'?1:0,48,dt);
-  const power=1-0.81*guard-0.42*wide-0.28*low;
+  const power=Math.max(0.12,1-0.81*guard-0.42*wide-0.28*low);
   const release=clock-0.27*Math.min(0,clock)*(1-back)*(1-compact)*(1-overhead);
   const torque=hand*load*(forehand?1:0.40)*(1-0.60*compact)*power;
   const pelvis=spring(sp.pelvis,torque*strokeTurn(release,0),82,dt);
@@ -1342,9 +1341,17 @@ function render(dt){
   const pad=clamp(100/innerHeight,0.13,0.23);
   const far=tv.set(C.rx??C.x,1.81,Math.min(C.rz??C.z,-HL-0.73)).project(cam).y/cam.zoom;
   const near=-tv.set(P.rx??P.x,0.62,Math.max(P.rz??P.z,HL+0.63)).project(cam).y/cam.zoom;
+  // Keep the head in frame on a wide run and leave room for a low pickup.
+  const wide=Math.abs(tv.set(P.rx??P.x,1.35,P.rz??P.z).project(cam).x)/cam.zoom;
+  const pickup=S.phase==='rally'&&S.last===1&&S.pHit&&!P.hitDone?S.pHit:null;
+  let room=0;
+  if(pickup&&pickup.z<=HL+3.6&&Math.abs(pickup.x)<=2.4+WX+REACH){
+    tv.set(pickup.x,pickup.y,pickup.z).project(cam);
+    room=Math.max(Math.abs(tv.x),-tv.y)/cam.zoom*poseEase(1-(pickup.t-S.rt)/0.38);
+  }
   // High defensive lobs can rise above the far player's head.
   const apex=S.phase==='rally'&&b.y>1.8?tv.set(b.x,b.y,b.z).project(cam).y/cam.zoom:0;
-  const fit=Math.min(1.6,(1-2*pad)/Math.max(far,apex),0.98/near); // legs may leave the frame so the table stays large
+  const fit=Math.min(1.6,(1-2*pad)/Math.max(far,apex),0.98/near,0.92/Math.max(wide,room)); // legs may leave the frame so the table stays large
   framingZoom=Math.min(fit,framingZoom+(fit-framingZoom)*(1-Math.exp(-4*dt)));
   const zoom=framingZoom*(1-pulse);
   if(Math.abs(cam.zoom-zoom)>0.000001){cam.zoom=zoom;cam.updateProjectionMatrix()}
@@ -1393,7 +1400,8 @@ function render(dt){
     if(bounce)ring.position.set(bounce.x,TY+0.005,bounce.z);
   }
   reticle.visible=live&&!preview;
-  reticle.position.set(aim.x,TY+0.004,S.phase==='serve'&&S.server===0?serveZ():aim.z);
+  const depth=serving?serveZ():ready&&mode==='lob'?Math.min(-0.5,aim.z):aim.z;
+  reticle.position.set(aim.x,TY+0.004,depth);
   const rs=1+Math.sin(time*6)*0.08;reticle.scale.set(rs,rs,rs);retM.color.set(MODECOL[mode]);
   const side=preview?preview.w.y:brushSide(P.q);
   const drag=ready&&P.q?-dragAmt(P.q.dy)*300:0;

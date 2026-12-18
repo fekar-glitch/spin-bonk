@@ -15,7 +15,9 @@ function netHit(mode,q,hand,serve){
 }
 // my shot is in the air: guess where the friend hits it (for the animation) and how much to slow the ball down
 function netFlight(){
-  const r=predict(1,0.17),lag=clamp(NET.rtt-netAhead(),0,0.35);NET.acc=0;C.plan=null;
+  // Serves are shown from the toss, never fast-forwarded by the receiver.
+  const r=predict(1,0.17),lag=clamp(NET.rtt-(S.serving?0:netAhead()),0,0.35);
+  NET.acc=0;C.plan=null;C.mode='drive';
   // no clear hitting point yet (wide or odd ball): still slow down as for an average flight, the friend may reach it anyway
   if(!r){NET.rate=clamp(0.6/(0.6+lag),0.55,1);return}
   const T=r.hit.t;
@@ -26,8 +28,12 @@ function netFlight(){
 // Both screens use the same split, so neither side sees a long slow-motion ball.
 function netAhead(){return clamp(NET.rtt*0.4,0,0.12)}
 function netForward(t){
-  const c={p:{...ball.p},v:{...ball.v},w:{...ball.w}},ev=[];
-  for(let i=0,n=Math.round(t/DT);i<n;i++){ev.length=0;stepBall(c,DT,ev);if(ev.length)break;ball.p=c.p;ball.v=c.v;ball.w=c.w;c.p={...c.p};c.v={...c.v};c.w={...c.w}}
+  const c=cloneB(ball),ev=[];
+  for(let i=0,n=Math.round(t/DT);i<n;i++){
+    stepBall(c,DT,ev);
+    if(ev.length)break;
+    Object.assign(ball.p,c.p);Object.assign(ball.v,c.v);Object.assign(ball.w,c.w);
+  }
 }
 // ball steps for this tick (0 or 1)
 function netSteps(){if(!NET.on||S.phase!=='rally'||S.last!==0)return 1;NET.acc+=NET.rate;if(NET.acc>=1){NET.acc-=1;return 1}return 0}
@@ -64,21 +70,24 @@ const netMsgs={
     const b=m.b,q=clamp(nnum(m.q,1),0,1),mode=!serve&&m.m==='lob'?'lob':nmode(m.m);
     const r0={...ballR};
     ball.p={x:nnum(b[0],6),y:nnum(b[1],5),z:nnum(b[2],7)};ball.v={x:nnum(b[3],40),y:nnum(b[4],40),z:nnum(b[5],40)};ball.w={x:nnum(b[6],900),y:nnum(b[7],900),z:nnum(b[8],900)};
+    const pace=Math.hypot(ball.v.x,ball.v.z);
+    recordSpin(C); // the wrist follows spin at contact, before flight decay
     if(!serve)netForward(netAhead());
     // the drawn ball slides onto the real path instead of jumping (also after a long delay)
     for(const a of['x','y','z'])ballOff[a]=clamp(r0[a]-ball.p[a],-6,6);
     Object.assign(prevB,ball.p);
+    th.length=0; // the new correction must never displace the old flight's trail
     S.phase='rally';S.last=1;S.serving=serve;S.jay=!serve&&!!m.j;if(!serve)S.rally++;S.own=false;S.recv=false;S.netHit=false;S.stall=0;
-    C.plan=null;C.hitDone=true;C.hand=m.h===-1?-1:1;recordSpin(C);C.swingT=0.12;C.sq=1;
+    C.plan=null;C.hitDone=true;C.hand=m.h===-1?-1:1;C.swingT=0.12;C.sq=1;
     C.mode=mode;
     C.shot=!serve&&['drive','chop','block','stretch','low','defend','smash','lob'].includes(m.style)
       ?{side:C.hand===1?'fh':'bh',style:m.style,t:Number.isFinite(m.rt)?clamp(m.rt,0,60):S.rt}:null;
-    if(mode==='smash'&&!serve){SFX.smash();shake=0.08+0.08*q}else SFX.paddle(Math.hypot(ball.v.x,ball.v.z));
+    if(mode==='smash'&&!serve){SFX.smash();shake=0.08+0.08*q}else SFX.paddle(serve?9:pace);
     if(S.jay)jayShow();
     fx('fxHit',1,serve?'serve':S.jay?'jay':mode,q);afterHit(1);
   },
   point(m){if(S.phase==='rally'&&S.last===0)pointTo(m.w?0:1,WHY[m.y|0]||'',true)},
-  again(){NET.theirs=true;netRematch();if(NET.on&&S.phase==='over'&&!NET.want)$('on').textContent='Prijatelj želi revanšo.'},
+  again(){NET.theirs=true;netRematch();netRematchHint()},
   ping(m){netSend({t:'pong',a:m.a})},
   pong(m){const r=(performance.now()-nnum(m.a,1e12))/1000;if(r>=0&&r<3)NET.rtt+=(r-NET.rtt)*0.25},
   full(){netEnd('Soba je že polna.')},
@@ -88,7 +97,13 @@ function netRematch(){
   if(!(NET.want&&NET.theirs)||!NET.host)return;
   NET.first=1-NET.first;netSend({t:'start',first:1-NET.first});netStart();
 }
-function netAgain(){NET.want=true;netSend({t:'again'});$('on').textContent='Čakam prijatelja …';netRematch()}
+function netRematchHint(){
+  $('on').textContent=!NET.on?'':NET.want?'Čakam prijatelja …':NET.theirs?'Prijatelj želi revanšo.':'';
+}
+function netAgain(){
+  if(NET.want||S.phase!=='over')return;
+  NET.want=true;netSend({t:'again'});netRematchHint();netRematch();
+}
 function netStart(){
   NET.on=true;NET.want=NET.theirs=false;NET.rate=1;
   Object.assign(NET.pos,{x:0,z:-2-ZX,vx:0,vz:0,at:0});
@@ -107,20 +122,22 @@ function netLib(){
 const netSay=t=>{$('rs').textContent=t||''};
 function netClose(){
   netTry++;const{peer,conn}=NET;NET.peer=NET.conn=null;NET.on=false;NET.rate=1;
+  NET.rtt=0.06;NET.want=NET.theirs=false;netUi(false);netRematchHint();
   if(conn)try{conn.close()}catch(e){}
   if(peer)try{peer.destroy()}catch(e){}
 }
 // leave the match or room and show the room screen with a reason
 function netEnd(why){
-  const was=NET.on;netClose();netNames();netUi(false);
-  if(was){setPause(false);S.phase='menu';C.plan=null;marker.visible=false;msg('','',0.01);if(locked())document.exitPointerLock();$('over').classList.add('hide');updScore()}
+  const was=NET.on;netClose();netNames();
+  if(was)toMenu();
   $('menu').classList.add('hide');$('room').classList.remove('hide');netSay(why);
 }
 function netQuit(){netSend({t:'bye'});const p=NET.peer,c=NET.conn;NET.peer=NET.conn=null;netClose();netNames();setTimeout(()=>{try{c&&c.close();p&&p.destroy()}catch(e){}},300)}
 function netWire(c){
   NET.conn=c;NET.seen=performance.now();
   c.on('data',m=>{if(NET.conn!==c||!m||typeof m!=='object')return;NET.seen=performance.now();if(Object.prototype.hasOwnProperty.call(netMsgs,m.t))netMsgs[m.t](m)});
-  const hi=()=>{NET.seen=performance.now();netSend({t:'hello',v:NETV});netSend({t:'ping',a:performance.now()})};
+  const hi=()=>{if(NET.conn!==c)return;NET.seen=performance.now();netSend({t:'hello',v:NETV});netSend({t:'ping',a:performance.now()})};
+  setTimeout(()=>{if(NET.conn===c&&!NET.on)netEnd('Povezava ni uspela. Poskusita znova ali zamenjajta omrežje.')},15000);
   if(c.open)hi();else c.on('open',hi);
   c.on('close',()=>{if(NET.conn===c)netEnd('Povezava s prijateljem je prekinjena.')});
   c.on('error',()=>{if(NET.conn===c)netEnd('Povezava s prijateljem je prekinjena.')});
@@ -133,16 +150,16 @@ setInterval(()=>{
 const NETERR={'peer-unavailable':'Te sobe ni. Preveri kodo.','browser-incompatible':'Ta brskalnik ne podpira igre s prijateljem.'};
 async function netOpen(host,code){
   netClose();const my=netTry;NET.host=host;netUi(true);netSay('Povezujem …');
+  setTimeout(()=>{if(my===netTry&&!NET.on&&!NET.conn&&!NET.peer?.open)netEnd('Strežnik za sobe se ne odziva. Poskusi znova.')},15000);
   try{await netLib()}catch(e){if(my===netTry)netEnd('Ni povezave s strežnikom za sobe. Preveri internet.');return}
   if(my!==netTry)return;
   if(host)code=Array.from(crypto.getRandomValues(new Uint32Array(5)),n=>NETABC[n%NETABC.length]).join('');
   const peer=NET.peer=host?new Peer(NETID+code):new Peer();
   const mine=()=>NET.peer===peer;
   peer.on('open',()=>{
-    if(!mine())return;
-    if(host){if(!NET.conn){$('rc').textContent=code;$('rcode').classList.remove('hide');netSay('Pošlji kodo prijatelju. Igra se začne, ko se pridruži.')}return}
+    if(!mine()||NET.conn)return;
+    if(host){$('rc').textContent=code;$('rcode').classList.remove('hide');netSay('Pošlji kodo prijatelju. Igra se začne, ko se pridruži.');return}
     netSay('Iščem sobo '+code+' …');netWire(peer.connect(NETID+code,{reliable:true}));
-    setTimeout(()=>{if(mine()&&!NET.on)netEnd('Povezava ni uspela. Poskusita znova ali zamenjajta omrežje.')},15000);
   });
   peer.on('connection',c=>{
     if(!mine()||!host||NET.conn){c.on('open',()=>{c.send({t:'full'});setTimeout(()=>c.close(),500)});return}
@@ -155,17 +172,21 @@ async function netOpen(host,code){
     netEnd(NETERR[e.type]||'Povezava s strežnikom za sobe ni uspela. Poskusi znova.');
   });
 }
-function netUi(busy){$('rnew').disabled=$('rjoin').disabled=busy;if(!busy||NET.host)$('rcode').classList.add('hide')}
+function netUi(busy){$('rin').disabled=$('rnew').disabled=$('rjoin').disabled=busy;if(!busy||NET.host)$('rcode').classList.add('hide')}
 const netClean=s=>s.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,5);
 function netInit(){
   const link=()=>location.origin+location.pathname+'#soba='+$('rc').textContent;
   const open=()=>{$('menu').classList.add('hide');$('room').classList.remove('hide');netSay('')};
   $('online').addEventListener('click',()=>{audio();open()});
-  $('rback').addEventListener('click',()=>{netClose();netUi(false);$('room').classList.add('hide');$('menu').classList.remove('hide')});
+  $('rback').addEventListener('click',()=>{netClose();$('room').classList.add('hide');$('menu').classList.remove('hide')});
   $('rnew').addEventListener('click',()=>{audio();netOpen(true)});
   $('rform').addEventListener('submit',e=>{e.preventDefault();audio();const c=netClean($('rin').value);$('rin').value=c;if(c.length!==5){netSay('Koda ima 5 znakov.');return}netOpen(false,c)});
-  $('rcopy').addEventListener('click',()=>{navigator.clipboard.writeText(link()).then(()=>netSay('Povezava je kopirana. Pošlji jo prijatelju.'),()=>netSay('Kopiranje ni uspelo. Prepiši kodo.'))});
-  addEventListener('pagehide',()=>{netSend({t:'bye'});netClose()});
+  $('rcopy').addEventListener('click',async()=>{
+    const my=netTry;
+    try{await navigator.clipboard.writeText(link());if(my===netTry)netSay('Povezava je kopirana. Pošlji jo prijatelju.')}
+    catch{if(my===netTry)netSay('Kopiranje ni uspelo. Prepiši kodo.')}
+  });
+  addEventListener('pagehide',()=>{if(NET.on||NET.peer||$('rnew').disabled){netSend({t:'bye'});netEnd('Povezava je zaprta. Poskusi znova.')}});
   const h=/^#soba=([A-Za-z0-9]{5})$/.exec(location.hash);
   if(h){$('rin').value=h[1].toUpperCase();open();netSay('Klikni Pridruži se.')}
 }

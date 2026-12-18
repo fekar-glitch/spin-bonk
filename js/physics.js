@@ -10,7 +10,7 @@ const TY=0.76,HL=1.78,HW=0.87,NH=0.1525,R=0.02;
 const ZX=HL-1.37,WX=HW-0.7625; // extra half length/width over a real table (Jay: bigger table, longer rallies)
 const G=9.81,KD=0.12,KM=0.0030,E_T=0.88,MU=0.19,E_F=0.5,DT=1/240,SW=0.34;
 
-function stepBall(b,dt,ev){
+function freeFlight(b,dt){
   const p=b.p,v=b.v,w=b.w,s=Math.hypot(v.x,v.y,v.z);
   // gravity + quadratic drag + Magnus (w x v)
   const cx=w.y*v.z-w.z*v.y,cy=w.z*v.x-w.x*v.z,cz=w.x*v.y-w.y*v.x;
@@ -20,9 +20,12 @@ function stepBall(b,dt,ev){
   v.x+=(-KD*s*v.x+km*cx)*dt;
   v.y+=(-G-KD*s*v.y+km*cy)*dt;
   v.z+=(-KD*s*v.z+km*cz)*dt;
-  const py=p.y,pz=p.z;
   p.x+=v.x*dt;p.y+=v.y*dt;p.z+=v.z*dt;
   const d=1-0.12*dt;w.x*=d;w.y*=d;w.z*=d;
+}
+function stepBall(b,dt,ev){
+  const {p,v,w}=b,py=p.y,pz=p.z;
+  freeFlight(b,dt);
   // net
   if((pz>0)!==(p.z>0)&&Math.abs(p.x)<HW+0.15&&p.y-R<TY+NH&&p.y>TY-0.03){
     if(p.y>TY+NH-R*0.6){v.z*=0.45;v.x*=0.8;v.y=Math.abs(v.y)*0.4+0.7;ev&&ev.push({t:'cord'})}
@@ -76,11 +79,50 @@ function vyFor(S,d,hs,w,want,idx){
   return error<0.06?best:(lo+hi)/2;
 }
 function dirW(dx,dz,top,side){const L=Math.hypot(dx,dz)||1,d={x:dx/L,z:dz/L};return{d,w:{x:top*d.z,y:side,z:-top*d.x}}}
+// Deep defence or short placement: a trial can miss the table, making the
+// floor a poor estimate of landing depth. Aim at table height at a fixed
+// tick instead, then verify the entire flight with real collisions.
+function returnArc(S,T,hs,top,side){
+  const dx=T.x-S.x,dz=T.z-S.z,L=Math.hypot(dx,dz),dy=TY+R-S.y;
+  const drag=Math.expm1(KD*L)/(KD*L);
+  // A low pickup from the back fence can run out of range at vy=9.
+  // Supply enough horizontal pace for a roughly one-second lob.
+  if(S.z>HL+1)hs=Math.max(hs,L*drag/1.03);
+  const f=S.z/-dz;
+  const clear=Math.sqrt(Math.max(0,2*(NH+0.03+dy*(1-f))/(G*f*(1-f))));
+  const start=clamp(Math.max(L*drag/hs,clear),0.25,1.22);
+  for(const duration of [start,start*1.14,1.05,1.28,Math.min(start,1.12)]){
+    const steps=Math.round(duration/DT),t=steps*DT;
+    let vx=dx*drag/t,vz=dz*drag/t,vy=dy/t+G*t*0.56;
+    for(let i=0;i<10;i++){
+      const {w}=dirW(vx,vz,top,side),v={x:vx,y:vy,z:vz};
+      const b={p:{...S},v:{...v},w:{...w}};
+      for(let j=0;j<steps;j++)freeFlight(b,DT);
+      const ex=T.x-b.p.x,ey=TY+R-0.001-b.p.y,ez=T.z-b.p.z;
+      if(Math.abs(ey)<0.001&&Math.hypot(ex,ez)<0.007){
+        if(Math.abs(vy)>9||Math.hypot(vx,vz)>hs*1.05)break;
+        const r=simUntil({p:S,v,w},2.5,1),q=r.b[0];
+        if(q&&q.side===1&&!r.net&&Math.hypot(q.x-T.x,q.z-T.z)<0.007)return {v,w};
+        break;
+      }
+      vx+=ex*drag/t;vz+=ez*drag/t;vy+=ey*drag/t;
+    }
+    side*=0.75;top*=0.7;
+  }
+  return null;
+}
 // find launch velocity so the ball (with its spin) lands on T. If the wanted pace cannot clear the net
 // and still land there, slow down (and ease the spin) until it does; otherwise keep the closest attempt.
-function solveShot(S,T,hs,top,side){
+function solveShot(S,T,hs,top,side,player=false){
   let best=null,bestE=1e9;
+  const pace=hs,brush=top,curve=side;
   for(let tr=0;tr<15;tr++){
+    // Keep the normal shot whenever it works. Recover a deep miss before
+    // repeated speed reductions leave too little pace to reach the net.
+    if(player&&tr===1&&(S.z>HL+1||T.z>-0.35)&&S.z>0&&T.z<0){
+      const arc=returnArc(S,T,pace,brush,curve);
+      if(arc)return arc;
+    }
     let ax=T.x;
     for(let it=0;it<6;it++){
       const{d,w}=dirW(ax-S.x,T.z-S.z,top,side);
@@ -88,7 +130,7 @@ function solveShot(S,T,hs,top,side){
       const r=simUntil(mkB(S,d,hs,vy,w),2.5,1),q=r.b[0];
       const e=q?Math.hypot(q.x-T.x,q.z-T.z)+(r.net?5:0):10;
       if(e<bestE){bestE=e;best={v:{x:d.x*hs,y:vy,z:d.z*hs},w}}
-      if(e<0.007||!q||r.net)break;
+      if(e<0.007||!q||r.net||player&&q.side===0&&vy>8.99)break;
       // The bounce is quantised to a 240 Hz tick. Trim the pace by a
       // fraction of a tick instead of chasing a depth error with aim.
       if(e<0.05){

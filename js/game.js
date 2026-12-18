@@ -17,13 +17,22 @@ const impactPos={x:0,y:0,z:0};
 let showImpact=false;
 for(const p of PL){p.rx=p.ox=p.x;p.rz=p.oz=p.z}
 function keepPrev(){const b=ball.p;prevB.x=b.x;prevB.y=b.y;prevB.z=b.z;for(const p of PL){p.ox=p.x;p.oz=p.z}}
+// The outgoing ball has a fractional clock of its own. A skipped physics
+// step must not freeze the ball for a frame. Look ahead by < 1 tick only.
+function flightFraction(k){
+  return NET.on&&S.phase==='rally'&&S.last===0?NET.acc-(1-k)*NET.rate:k-1;
+}
+function flightCoord(a,t){
+  const b=ball.p[a];
+  return b+t*(t>0?ball.v[a]*DT:b-prevB[a]);
+}
 function smooth(dt){
   const b=ball.p,k=clamp(acc/DT,0,1),f=Math.exp(-16*dt),jump=Math.abs(b.x-prevB.x)+Math.abs(b.y-prevB.y)+Math.abs(b.z-prevB.z)>0.5;
   // Show the actual contact even if a frame spans several simulation
   // ticks. Blend out the fractional frame of delay over the next flight.
-  const contact=showImpact&&!jump&&S.phase==='rally';
+  const contact=showImpact&&!jump&&S.phase==='rally',fraction=flightFraction(k);
   for(const a of['x','y','z']){
-    const pos=jump?b[a]:prevB[a]+(b[a]-prevB[a])*k;
+    const pos=jump?b[a]:flightCoord(a,fraction);
     ballOff[a]=contact?impactPos[a]-pos:ballOff[a]*f;
     ballR[a]=pos+ballOff[a];
   }
@@ -33,8 +42,14 @@ function smooth(dt){
 
 // input
 const keys={};
-addEventListener('keydown',e=>{if(e.target&&e.target.tagName==='INPUT'&&e.target.type==='text')return;keys[e.code]=true;if(e.code==='Space'||e.key==='Alt'||e.code.startsWith('Arrow'))e.preventDefault();if(e.code==='Escape'&&playing()&&!paused&&!locked())setPause(true);if(e.code==='KeyH'&&!e.repeat){S.assist=!S.assist;updChips()}});
-addEventListener('keyup',e=>{keys[e.code]=false;if(e.key==='Alt')e.preventDefault()});
+addEventListener('keydown',e=>{
+  if(!playing()||paused||e.target?.tagName==='INPUT')return;
+  keys[e.code]=true;
+  if(e.code==='Space'||e.key==='Alt'||e.code.startsWith('Arrow'))e.preventDefault();
+  if(e.code==='Escape'&&!locked())setPause(true);
+  if(e.code==='KeyH'&&!e.repeat){S.assist=!S.assist;updChips()}
+});
+addEventListener('keyup',e=>{keys[e.code]=false;if(playing()&&!paused&&e.key==='Alt')e.preventDefault()});
 addEventListener('blur',()=>{for(const k in keys)keys[k]=false;if(P.q)P.q.held=false});
 cv.addEventListener('contextmenu',e=>e.preventDefault());
 // Aim: screen distance maps evenly onto the far half (same cm per pixel in x and z), independent of camera perspective.
@@ -52,8 +67,28 @@ let paused=false,hadLock=false;
 const locked=()=>document.pointerLockElement===cv;
 const playing=()=>S.phase!=='menu'&&S.phase!=='over';
 function lockMouse(){if(locked()||!cv.requestPointerLock)return;try{const r=cv.requestPointerLock();if(r&&r.catch)r.catch(()=>{})}catch(e){}}
-function setPause(on){paused=on;$('pause').classList.toggle('hide',!on);for(const k in keys)keys[k]=false;if(on&&P.q)P.q.held=false}
-document.addEventListener('pointerlockchange',()=>{if(locked())hadLock=true;else{if(hadLock&&playing())setPause(true);hadLock=false}});
+function setPause(on){
+  paused=on;$('pause').classList.toggle('hide',!on);
+  if(on){
+    $('pauseTitle').textContent=NET.on?'Spletna igra teče naprej':'Pavza';
+    $('pauseHint').textContent=NET.on?'Miška je sproščena. Prijatelj lahko medtem igra in osvaja točke.':'Miška je sproščena. Klikni Nadaljuj za vrnitev v igro.';
+    if(P.q)P.q.held=false;
+  }
+  for(const k in keys)keys[k]=false;
+}
+function releaseMouse(){
+  hadLock=false;
+  if(locked())document.exitPointerLock();
+}
+document.addEventListener('pointerlockchange',()=>{
+  if(locked()){
+    if(!playing()||paused)releaseMouse();
+    else hadLock=true;
+  }else{
+    if(hadLock&&playing())setPause(true);
+    hadLock=false;
+  }
+});
 function resume(){setPause(false);lockMouse()}
 function trackMouse(e){
   if(locked()){
@@ -64,7 +99,7 @@ function trackMouse(e){
   }else{mouse.x=e.clientX;mouse.y=e.clientY}
 }
 addEventListener('pointermove',e=>{
-  if(paused)return;
+  if(paused||!playing())return;
   // Brushing the ball must not displace the virtual aim for the next shot.
   if(locked()&&P.q?.held){P.q.dx+=e.movementX;P.q.dy+=e.movementY;return}
   const ox=mouse.x,oy=mouse.y;trackMouse(e);
@@ -139,7 +174,7 @@ const serverFor=()=>{const[a,b]=S.score,t=a+b;return a>=6&&b>=6?(S.first+t)%2:(S
 function setupServe(){
   showImpact=false;ballOff.x=ballOff.y=ballOff.z=0;wheelTotal=0;
   S.server=serverFor();S.phase='serve';S.timer=1.1;S.last=-1;S.serving=false;S.stall=0;S.rally=0;S.jay=false;S.csx=rnd(-0.4,0.4);C.plan=null;C.mode='drive';marker.visible=false;th.length=0;holdBall();
-  P.q=null;S.pHit=null;S.preview=null;
+  P.q=null;S.pHit=null;S.preview=null;S.waitServe=false;
   if(S.server===0)servePrompt();else msg(NET.on?'Servira prijatelj':'Servira CPU','',1.2);
   updScore();
 }
@@ -361,7 +396,7 @@ function doHit(k,q,hand,mode,T,tag){
       top=brushedTop(m,top,S.drag?.t||0)*(1-0.18*strain)-0.07*incTop;
     }
   }
-  const sol=solveShot({x:b.p.x,y:b.p.y,z:b.p.z},tg,hs,top,side);
+  const sol=solveShot({x:b.p.x,y:b.p.y,z:b.p.z},tg,hs,top,side,k===0&&!S.jay);
   b.v={...sol.v};b.w={...sol.w};
   // incoming spin kicks off the racket: topspin flies up/long, backspin drops into the net
   if(k===1&&m!=='lob')b.v.y+=0.0032*incTop*(m==='slice'?0.35:1)*(1-0.7*q)*(1-DIFF().read);
@@ -371,7 +406,8 @@ function doHit(k,q,hand,mode,T,tag){
   S.last=k;S.recv=false;S.serving=false;S.stall=0;S.netHit=false;
   PL[k].sq=1;
   const kmh=Math.round(Math.hypot(b.v.x,b.v.y,b.v.z)*3.6);
-  if(m==='smash'){SFX.smash();shake=0.08+0.08*q;if(!NET.on)hitStop=S.jay?0.3:0.09}else{SFX.paddle(hs);if(k===0&&q>0.88&&!NET.on)hitStop=0.02}
+  if(m==='smash'){SFX.smash();shake=0.08+0.08*q;if(!NET.on)hitStop=S.jay?0.3:0.09}
+  else{SFX.paddle(k===0?Math.hypot(b.v.x,b.v.z):hs);if(k===0&&q>0.88&&!NET.on)hitStop=0.02}
   if(S.jay)jayShow();
   else if(k===0){const lb=q>0.88?['PERFECT!','#ffe14d']:q>0.68?['GREAT','#5cf2a6']:q>0.42?['GOOD','#7cc8ff']:[tag,'#ff8a65'];
     pop(lb[0],(m==='smash'?'SMASH':m==='slice'?'SLICE':m==='lob'?'LOB':'DRIVE')+' · '+kmh+' km/h',lb[1])}
@@ -413,6 +449,7 @@ function pointTo(w,why,remote){
   if(NET.on&&!remote){if(S.last!==1)return;netSend({t:'point',w,y:/vrnil/.test(why)?6:Math.max(0,WHY.indexOf(why))})}
   if(NET.on&&/vrnil/.test(why))why=w===0?'Prijatelj ni vrnil žogice':'Nisi vrnil žogice';
   if(S.rally>=8)why+=' · izmenjava '+S.rally+' udarcev';
+  if(S.last===1&&S.recv&&!P.hitDone)streak=0;
   P.q=null;
   S.score[w]++;S.phase='point';S.timer=1.6;C.plan=null;marker.visible=false;crowdJ=1;PL[w].hop=1;SFX.point(w===0);fx('fxPoint',w);
   msg(w===0?'Točka zate!':NET.on?'Točka za prijatelja':'Točka za CPU',why,1.5);updScore();
@@ -431,10 +468,22 @@ function bounce(side){
 function out(why){const h=S.last;if(h<0)return;if(S.recv&&!S.serving)pointTo(h,h===0?'CPU ni vrnil žogice':'Nisi vrnil žogice');else pointTo(1-h,S.netHit?'V mrežo':why)}
 function nextPoint(){
   const[a,b]=S.score;
-  if((a>=7||b>=7)&&Math.abs(a-b)>=2){S.phase='over';if(locked())document.exitPointerLock();const win=a>b;$('ot').textContent=win?'Zmaga!':'Poraz';$('op').textContent='Končni rezultat '+a+' : '+b+'. '+(win?(NET.on?'Prijatelj je ponižan.':'CPU je ponižan.'):'Revanša?');if(NET.on)setPause(false);$('over').classList.remove('hide');msg('','',0.01);updScore();return}
+  if((a>=7||b>=7)&&Math.abs(a-b)>=2){
+    S.phase='over';releaseMouse();setPause(false);
+    const win=a>b;$('ot').textContent=win?'Zmaga!':'Poraz';
+    $('op').textContent='Končni rezultat '+a+' : '+b+'. '+(win?(NET.on?'Prijatelj je ponižan.':'CPU je ponižan.'):'Revanša?');
+    netRematchHint();$('over').classList.remove('hide');msg('','',0.01);updScore();return;
+  }
   setupServe();
 }
-function resetMatch(){streak=0;wasd=false;S.score=[0,0];S.first=NET.on?NET.first:0;P.manual=P.release=0;for(const p of PL)p.vx=p.vz=0;P.x=0;P.z=2+ZX;C.x=0;C.z=-2-ZX;$('menu').classList.add('hide');$('over').classList.add('hide');setupServe()}
+function resetMatch(){
+  streak=0;wasd=false;hitStop=0;S.score=[0,0];S.first=NET.on?NET.first:0;P.manual=P.release=0;
+  for(const p of PL){p.vx=p.vz=0;p.swingT=-1;p.shot=null;p.hitDone=true}
+  P.x=0;P.z=(S.first===0?1.85:2)+ZX;C.x=0;C.z=-2-ZX;
+  $('menu').classList.add('hide');$('over').classList.add('hide');setupServe();
+  // A new match has no previous frame to interpolate from.
+  keepPrev();smooth(0);
+}
 
 // Player physics, same rules for both: limited acceleration, harder braking than speeding up, no instant turns.
 const ACC=17,BRAKE=20;
@@ -470,7 +519,7 @@ function projectMove(axis,t){
 function movePlayer(dt){
   const ix=inputX(),iz=inputZ();
   if(ix||iz){
-    wasd=true;
+    if(S.phase==='rally')wasd=true;
     P.manual=(P.manual||0)+dt;
     P.release=0.16;
   }else{
@@ -478,7 +527,11 @@ function movePlayer(dt){
     P.release=Math.max(0,(P.release||0)-dt);
   }
   const srv=(S.phase==='serve'||S.phase==='toss')&&S.server===0;
-  if(srv&&S.phase==='toss'){
+  if(S.phase==='point'&&serverFor()===0){
+    // Walk back into the service area during the point banner, even after
+    // a deep lob. Keep the chosen side of the table.
+    moveTo(P,clamp(P.x,-HW-0.04,HW+0.04),clamp(P.z,ZX+1.6,ZX+1.85),RUN,dt);
+  }else if(srv&&S.phase==='toss'){
     accel(P,0,0,dt,STOP);
   }else if(!ix&&!iz&&!P.release&&S.assist&&S.phase==='rally'){
     // after the shot drift back to the middle, like a real player
@@ -518,12 +571,12 @@ function playerHit(){
   const q=clamp(qt*qx,0.05,1),tag=lead<0.06?'LATE':lead>0.42?'EARLY':'OK';
   S.drag={t:-dragAmt(P.q.dy)*300,s:brushSide(P.q)};
   const special=streak>=JAYN;
-  doHit(0,q,hand,P.q.mode,{x:P.q.x,z:P.q.z},tag);S.drag=null;if(!special)jayCount(q>0.88);
+  doHit(0,q,hand,playableMode(P.q.mode,b),{x:P.q.x,z:P.q.z},tag);S.drag=null;if(!special)jayCount(q>0.88);
 }
 const tickEvents=[];
 function tick(){
   const ev=tickEvents;ev.length=0;
-  if(S.phase==='serve'){holdBall();if(S.server===1&&!NET.on){S.timer-=DT;if(S.timer<=0)startToss(1,Math.random()<0.4?'slice':'drive')}}
+  if(S.phase==='serve'&&S.server===1&&!NET.on){S.timer-=DT;if(S.timer<=0)startToss(1,Math.random()<0.4?'slice':'drive')}
   else if((S.phase==='toss'&&!S.waitServe)||S.phase==='rally'||S.phase==='point'){if(netSteps())stepBall(ball,DT,ev)}
   if(S.phase==='toss'&&ball.v.y<0&&ball.p.y<=TY+0.3){
     if(NET.on&&S.server===1){S.waitServe=true;ball.v.y=0}
@@ -539,11 +592,12 @@ function tick(){
     adjustReturn(S.pHit);prepareHand(P,S.pHit,S.pHit.t-S.rt);
   }
   movePlayer(DT);moveCpu(DT);
+  if(S.phase==='serve')holdBall();
   S.rt+=DT;
   if(S.phase==='rally'&&S.last===1&&S.pHit&&!P.hitDone){
     const late=S.rt-S.pHit.t;
     if(late>=-1e-7&&P.q&&canHit(0))playerHit();
-    else if(late>0.15){streak=0;P.hitDone=true;marker.visible=false}
+    else if(late>0.15){streak=0;P.q=null;P.hitDone=true;marker.visible=false}
   }
   if(P.swingT>=0){P.swingT+=DT;if(P.swingT>SW)P.swingT=-1}
   if(S.phase==='rally'){
@@ -553,7 +607,8 @@ function tick(){
   if(S.phase==='point'){S.timer-=DT;if(S.timer<=0)nextPoint()}
   if((S.phase==='rally'||S.phase==='point'||S.phase==='toss')&&++tickN%2===0){
     const sample=trailSamples[trailIndex++%TN];
-    sample[0]=ball.p.x;sample[1]=ball.p.y;sample[2]=ball.p.z;
+    const fraction=flightFraction(1);
+    sample[0]=flightCoord('x',fraction);sample[1]=flightCoord('y',fraction);sample[2]=flightCoord('z',fraction);
     if(th.length===TN)th.pop();
     th.unshift(sample);
   }
@@ -565,8 +620,9 @@ function frame(now){
   netFrame=performance.now();render(advance(now));requestAnimationFrame(frame);
 }
 function advance(now){
-  const dt=clamp((now-last)/1000,0,0.05);last=now;time+=dt;
+  const dt=clamp((now-last)/1000,0,0.05);last=now;
   if(paused&&!NET.on)return 0; // an online match keeps running
+  time+=dt;
   const slow=Math.min(dt,Math.max(0,hitStop));
   hitStop-=slow;
   const sdt=dt-0.88*slow;
@@ -578,7 +634,13 @@ function advance(now){
 for(const r of document.querySelectorAll('input[name=df]'))r.addEventListener('change',()=>{S.diff=r.value});
 $('go').addEventListener('click',()=>{audio();resetMatch();lockMouse()});
 $('cont').addEventListener('click',resume);
-const toMenu=()=>{if(NET.on)netQuit();$('over').classList.add('hide');setPause(false);S.phase='menu';marker.visible=false;msg('','',0.01);$('menu').classList.remove('hide');updScore()};
+const toMenu=()=>{
+  if(NET.on)netQuit();
+  S.phase='menu';releaseMouse();setPause(false);
+  P.q=C.plan=S.pHit=S.preview=null;S.jay=false;hitStop=0;marker.visible=false;th.length=0;
+  for(const e of [$('jay'),$('boom'),$('pop'),document.body])e.classList.remove('go');
+  $('over').classList.add('hide');msg('','',0.01);$('menu').classList.remove('hide');updScore();
+};
 $('quit').addEventListener('click',toMenu);$('omenu').addEventListener('click',toMenu);
 $('again').addEventListener('click',()=>{audio();if(NET.on){netAgain();return}resetMatch();lockMouse()});
 netInit();

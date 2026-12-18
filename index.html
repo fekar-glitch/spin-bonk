@@ -17,7 +17,7 @@ canvas{display:block;cursor:crosshair}
 .side b{font-size:34px;line-height:1;min-width:1.2em;text-align:center}
 .nm{font-size:14px;color:#aab}
 #b0 b{color:#4fd8ff}#b1 b{color:#ff8a3d}
-#png{font-size:11px;font-weight:700;margin-left:6px;opacity:.75}#png.ok{color:#5be38a}#png.mid{color:#ffd24d}#png.bad{color:#ff5a6a}
+#png{font-size:11px;font-weight:700;margin-left:6px;opacity:.75;white-space:nowrap;font-variant-numeric:tabular-nums}#png.ok{color:#5be38a}#png.mid{color:#ffd24d}#png.bad{color:#ff5a6a}
 .mid{display:flex;align-items:center;padding:0 10px;font-size:12px;color:#889;border-inline:1px solid #2a2f40}
 .srv .nm::after{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--yel);margin-left:6px;box-shadow:0 0 8px var(--yel)}
 #pop{position:absolute;top:44%;left:82%;transform:translate(-50%,-50%);font:italic 800 clamp(28px,3.4vw,58px)/1 Rubik,sans-serif;opacity:0;text-shadow:0 4px 0 rgba(0,0,0,.45),0 0 24px currentColor;white-space:nowrap}
@@ -89,11 +89,11 @@ button:focus-visible,.diff label:focus-within{outline:3px solid var(--yel);outli
   <p>Namizni tenis v 3D proti računalniku ali prijatelju. Do 7 točk, zmaga z dvema točkama razlike.</p>
   <ul>
    <li>Lik teče sam. Ti meriš z miško, kam na nasprotno mizo gre žogica.</li>
-   <li>Ko pride žogica, se okoli nje skrči krog. Klikni, ko se <b>zazeleni</b>: udarec se izvede ob pravem trenutku.</li>
+   <li>Krog na mizi kaže odboj. Klikni, ko se <b>zazeleni</b>, in lik bo udaril ob pravem trenutku.</li>
    <li>Servis · <kbd>1</kbd> kratek, <kbd>2</kbd> po meri, <kbd>3</kbd> dolg. Drži <kbd>Q</kbd> ali <kbd>E</kbd> za zavoj levo ali desno.</li>
    <li>Levi klik drive, desni klik rez, <kbd>preslednica</kbd> + klik smash na visoko žogo. Za lob se umakni in pritisni <kbd>F</kbd> + klik.</li>
    <li>Žogica gre tja, kjer je bil krogec ob kliku. Za spin <b>drži klik</b> in povleci: gor več topspina, dol backspin, levo ali desno zavije žogico</li>
-   <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> ročni premik, <kbd>H</kbd> izklopi samodejno gibanje, <kbd>Esc</kbd> pavza in sprosti miško</li>
+   <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> premik, <kbd>H</kbd> preklopi pomoč, <kbd>Esc</kbd> sprosti miško. Spletna igra medtem teče naprej.</li>
   </ul>
   <div class="diff" role="radiogroup" aria-label="Težavnost">
    <label><input type="radio" name="df" id="df-easy" value="easy">Lahko</label>
@@ -109,13 +109,13 @@ button:focus-visible,.diff label:focus-within{outline:3px solid var(--yel);outli
   <form id="rform" class="row"><label for="rin">Koda sobe</label><input id="rin" type="text" maxlength="8" autocomplete="off" spellcheck="false"><button id="rjoin">Pridruži se</button></form>
   <p id="rs" role="status" style="margin-top:14px"></p>
   <button id="rback" class="alt">Nazaj</button></div></div>
- <div id="pause" class="ov hide"><div class="card"><h1>Pavza</h1><p>Miška je sproščena. Ko nadaljuješ, spet ostane v igri. Za pavzo pritisni <kbd>Esc</kbd>.</p><div class="diff"><button id="cont">Nadaljuj</button><button id="quit" class="alt">Meni</button></div></div></div>
+ <div id="pause" class="ov hide"><div class="card"><h1 id="pauseTitle">Pavza</h1><p id="pauseHint"></p><div class="diff"><button id="cont">Nadaljuj</button><button id="quit" class="alt">Meni</button></div></div></div>
  <div id="over" class="ov hide"><div class="card"><h1 id="ot">Zmaga!</h1><p id="op"></p><p id="on" role="status"></p><div class="row"><button id="again">Igraj znova</button><button id="omenu" class="alt">Meni</button></div></div></div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="js/physics.js?v=2"></script>
-<script src="js/visuals.js?v=2"></script>
-<script src="js/net.js?v=2"></script>
-<script src="js/game.js?v=2"></script>
+<script src="js/physics.js?v=2.1"></script>
+<script src="js/visuals.js?v=2.1"></script>
+<script src="js/net.js?v=2.1"></script>
+<script src="js/game.js?v=2.1"></script>
 </body>
 </html>
