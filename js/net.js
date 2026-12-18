@@ -15,10 +15,19 @@ function netHit(mode,q,hand,serve){
 }
 // my shot is in the air: guess where the friend hits it (for the animation) and how much to slow the ball down
 function netFlight(){
-  const r=predict(1,0.17);NET.rate=1;NET.acc=0;C.plan=null;if(!r)return;
-  const T=r.hit.t,lag=clamp(NET.rtt,0,0.35);
+  const r=predict(1,0.17),lag=clamp(NET.rtt-netAhead(),0,0.35);NET.acc=0;C.plan=null;
+  // no clear hitting point yet (wide or odd ball): still slow down as for an average flight, the friend may reach it anyway
+  if(!r){NET.rate=clamp(0.6/(0.6+lag),0.55,1);return}
+  const T=r.hit.t;
   NET.rate=clamp(T/(T+lag),0.55,1);
   prepareHand(C,r.hit,T+lag,true);C.plan={...r.hit,t:T+lag};C.el=0;C.hitDone=false;
+}
+// Lag hiding is split: my shot flies a bit slower (60 % of the round trip), and the friend's answer starts a little further along its path (40 %, at most 0.12 s).
+// Both screens use the same split, so neither side sees a long slow-motion ball.
+function netAhead(){return clamp(NET.rtt*0.4,0,0.12)}
+function netForward(t){
+  const c={p:{...ball.p},v:{...ball.v},w:{...ball.w}},ev=[];
+  for(let i=0,n=Math.round(t/DT);i<n;i++){ev.length=0;stepBall(c,DT,ev);if(ev.length)break;ball.p=c.p;ball.v=c.v;ball.w=c.w;c.p={...c.p};c.v={...c.v};c.w={...c.w}}
 }
 // ball steps for this tick (0 or 1)
 function netSteps(){if(!NET.on||S.phase!=='rally'||S.last!==0)return 1;NET.acc+=NET.rate;if(NET.acc>=1){NET.acc-=1;return 1}return 0}
@@ -55,7 +64,9 @@ const netMsgs={
     const b=m.b,q=clamp(nnum(m.q,1),0,1),mode=!serve&&m.m==='lob'?'lob':nmode(m.m);
     const r0={...ballR};
     ball.p={x:nnum(b[0],6),y:nnum(b[1],5),z:nnum(b[2],7)};ball.v={x:nnum(b[3],40),y:nnum(b[4],40),z:nnum(b[5],40)};ball.w={x:nnum(b[6],900),y:nnum(b[7],900),z:nnum(b[8],900)};
-    for(const a of['x','y','z'])ballOff[a]=clamp(r0[a]-ball.p[a],-0.8,0.8);
+    if(!serve)netForward(netAhead());
+    // the drawn ball slides onto the real path instead of jumping (also after a long delay)
+    for(const a of['x','y','z'])ballOff[a]=clamp(r0[a]-ball.p[a],-6,6);
     Object.assign(prevB,ball.p);
     S.phase='rally';S.last=1;S.serving=serve;S.jay=!serve&&!!m.j;if(!serve)S.rally++;S.own=false;S.recv=false;S.netHit=false;S.stall=0;
     C.plan=null;C.hitDone=true;C.hand=m.h===-1?-1:1;recordSpin(C);C.swingT=0.12;C.sq=1;

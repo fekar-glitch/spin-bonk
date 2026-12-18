@@ -1,0 +1,93 @@
+// node tests/online.js — deterministic PeerJS data-channel stand-in, no server.
+const assert=require('node:assert/strict');
+const client=require('./client');
+const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,`${a} != ${b}`);
+
+function match(delay){
+  const pair=[client(13),client(44)],queue=[],wire=[{},{}];
+  const lengths=new Set(),styles=new Set(),hands=new Set();
+  let tick=0,hits=0,serves=0,points=0;
+  pair.forEach((g,i)=>{
+    g.NET.host=i===0;
+    g.netWire({
+      open:true,on(type,fn){wire[i][type]=fn},
+      send(m){
+        const shot=g.P.shot;
+        queue.push({due:tick+delay,to:1-i,m:structuredClone(m),
+          expected:m.t==='hit'?structuredClone({shot,mode:g.P.mode,ball:g.ball,rally:g.S.rally,
+            spinT:g.P.spinT,spinS:g.P.spinS}):null});
+      }
+    });
+  });
+  function receive({to,m,expected}){
+    const g=pair[to],other=pair[1-to],s=g.S;
+    wire[to].data(m);
+    if(m.t==='toss'){
+      assert.equal(s.phase,'toss');
+      assert.equal(s.serveLength,other.S.serveLength);
+      assert.equal(s.serveMode,other.S.serveMode);
+      assert.equal(s.serveSpin,other.S.serveSpin);
+      close(g.ball.p.x,-other.ball.p.x);
+      close(s.serveT.x,-other.S.serveT.x);close(s.serveT.z,-other.S.serveT.z);
+      lengths.add(s.serveLength);serves++;
+    }
+    if(m.t==='hit'){
+      hits++;
+      assert.equal(s.last,1);
+      assert.equal(s.serving,!!m.s);
+      assert.equal(s.rally,expected.rally);
+      assert.equal(g.C.mode,expected.mode);
+      assert.deepEqual(structuredClone(g.C.shot),expected.shot);
+      close(g.C.spinT,expected.spinT);close(g.C.spinS,expected.spinS);
+      for(const field of ['p','v','w'])for(const axis of ['x','y','z']){
+        close(g.ball[field][axis],expected.ball[field][axis]*(axis==='y'?1:-1));
+      }
+      if(!m.s){styles.add(g.C.shot.style);hands.add(g.C.shot.side)}
+    }
+    if(m.t==='point'){
+      points++;
+      assert.equal(s.phase,'point');
+      assert.deepEqual([...s.score],[...other.S.score].reverse());
+    }
+  }
+  for(;tick<50000;tick++){
+    while(queue[0]?.due<=tick)receive(queue.shift());
+    if(pair.every(g=>g.S.phase==='over'))break;
+    for(const g of pair){
+      if(!g.NET.on)continue;
+      const s=g.S;
+      if(s.phase==='serve'&&s.server===0){
+        g.event('keydown',{code:'Digit'+(1+points%3)});
+        g.keys.KeyQ=points%2===0;
+        g.event('pointerdown',{button:points%2?2:0,clientX:points%2?545:735});
+        g.keys.KeyQ=false;
+      }
+      // Allow the third return to go unanswered so the match progresses.
+      if(s.phase==='rally'&&s.last===1&&s.pHit&&!g.P.q&&!g.P.hitDone&&s.rally<3&&s.pHit.t-s.rt<=0.27
+          &&(points<10||g.NET.host)){
+        g.keys.KeyF=s.rally===0;
+        g.keys.Space=s.rally===1;
+        g.event('pointerdown',{clientX:points%2?480:800,clientY:270,button:s.rally===2?2:0});
+        g.event('pointermove',{clientX:635,clientY:245});
+        g.event('pointerup');
+        g.keys.KeyF=g.keys.Space=false;
+      }
+      g.keepPrev();g.tick();g.smooth(g.DT);
+    }
+  }
+  assert.ok(tick<50000,'match stalled '+JSON.stringify(pair.map(g=>[g.S.phase,g.S.score])));
+  assert.equal(points,serves);
+  assert.equal(lengths.size,3);
+  assert.equal(hands.size,2);
+  assert.ok(styles.has('lob')&&styles.has('smash'));
+  console.log({delay,points,hits,styles:[...styles],scores:pair.map(g=>g.S.score)});
+}
+for(const delay of [1,8,24])match(delay);
+{
+  // lag split: the friend's return starts 40 % of the round trip further along its path (at most 0.12 s), without crossing a bounce
+  const g=client(7);g.run('netAhead=function(){return clamp(NET.rtt*0.4,0,0.12)}');g.NET.rtt=0.2;
+  g.ball.p={x:0,y:1,z:-1.5};g.ball.v={x:0,y:0,z:8};g.ball.w={x:0,y:0,z:0};
+  g.run('netForward(netAhead())');
+  assert.ok(Math.abs(g.ball.p.z-(-1.5+8*0.08))<0.06,'advanced '+g.ball.p.z);
+  console.log('lag split ok',g.ball.p.z.toFixed(3));
+}
