@@ -24,6 +24,9 @@ const STROKES={
   fish:           {min:8, max:12,spin:16, peak:48, recovery:0.19},
   lob:            {min:8, max:12,spin:15, peak:45, recovery:0.23}
 };
+// Game time runs a little slower than real time. Every flight, bounce and
+// spin stays identical, players just get more time to read and react.
+const TEMPO=0.9;
 const SPIN_LIMIT=590,turn=2*Math.PI,TELEGRAPH=0.235;
 function depthBand(depth){
   return depth<0.6?'block':depth<1.2?'attack':depth<2?'counter':depth<3.2?'defence':'emergency';

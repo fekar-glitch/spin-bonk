@@ -17,7 +17,7 @@ for(const hz of [60,144,165,240]){
     for(let i=1;i<=Math.floor(0.3*hz);i++){
       g.advance(i*1000/hz);
       if(i>2){
-        const ratio=(draw.z-z)*hz/(rate*g.ball.v.z);
+        const ratio=(draw.z-z)*hz/(rate*g.run('TEMPO')*g.ball.v.z);
         worst=Math.max(worst,Math.abs(1-ratio));
         if(ratio===0)stops++;
       }

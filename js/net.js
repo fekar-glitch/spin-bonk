@@ -33,7 +33,7 @@ function netPrepare(h){
 // my shot is in the air: guess where the friend hits it (for the animation) and how much to slow the ball down
 function netFlight(){
   // Serves are shown from the toss, never fast-forwarded by the receiver.
-  const r=predict(1,0.17),lag=clamp(NET.rtt-(S.serving?0:netAhead()),0,0.35);
+  const r=predict(1,0.17),lag=clamp(NET.rtt*TEMPO-(S.serving?0:netAhead()),0,0.35);
   NET.acc=0;C.plan=null;C.family=C.mode=C.stroke='drive';C.variant='set';
   // no clear hitting point yet (wide or odd ball): still slow down as for an average flight, the friend may reach it anyway
   if(!r){NET.rate=clamp(0.6/(0.6+lag),0.55,1);return}
@@ -43,7 +43,8 @@ function netFlight(){
 }
 // Lag hiding is split: my shot flies a bit slower (60 % of the round trip), and the friend's answer starts a little further along its path (40 %, at most 0.12 s).
 // Both screens use the same split, so neither side sees a long slow-motion ball.
-function netAhead(){return clamp(NET.rtt*0.4,0,0.12)}
+// Latency is real time, the flight runs in game time.
+function netAhead(){return clamp(NET.rtt*TEMPO*0.4,0,0.12)}
 function netForward(t){
   const c=cloneB(ball),ev=[];
   for(let i=0,n=Math.round(t/DT);i<n;i++){

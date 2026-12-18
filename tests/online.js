@@ -82,7 +82,7 @@ function match(delay,lag=false){
     if(pair.every(g=>g.S.phase==='over'))break;
     for(const g of pair){
       if(!g.NET.on)continue;
-      if(lag)g.NET.rtt=2*delay*g.DT;
+      if(lag)g.NET.rtt=2*delay*g.DT/g.run('TEMPO'); // ticks are game time, RTT is real time
       const s=g.S;
       if(s.phase==='serve'&&s.server===0){
         g.event('keydown',{code:'Digit'+(1+points%3)});

@@ -208,3 +208,6 @@ Intuitivni udarci (Jayeva kritika: udarci niso intuitivni, smash malo premočan,
 - NETV 4, skripte ?v=4, prep nosi družino (flight + seq).
 - Testi: vseh 11 (novi intent.js 96/96). Brskalnik: CPU 3600 sličic brez napak, vseh 7 vrst udarcev; dva zavihka pri ~280 ms: rezultat zrcaljen, 0 napak, 0 skokov žogice v 2300 sličicah.
 - Ni preverjeno: občutek z resnično miško, ali je 22 px prag prav za Jaya.
+
+## 2026-12-18 16:30, CLAUDE
+Jay: igra je malenkost prehitra, več časa za izbiro udarca in jakosti. TEMPO=0.9 v physics.js: igralni čas teče z 90 % realnega (advance), vsi loki, spin in hitrosti ostanejo enaki. Zakasnitev (NET.rtt) je realni čas, zato netFlight in netAhead množita z TEMPO. Testi motion in online to upoštevajo. Skripte ?v=5. Vseh 11 testov uspešnih, CPU tekma v brskalniku brez napak.

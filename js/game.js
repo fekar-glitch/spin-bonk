@@ -836,7 +836,7 @@ function advance(now){
   const slow=Math.min(dt,Math.max(0,hitStop));
   hitStop-=slow;
   const sdt=dt-0.88*slow;
-  acc+=sdt;let n=0;while(acc>=DT&&n<40){keepPrev();tick();acc-=DT;n++}
+  acc+=sdt*TEMPO;let n=0;while(acc>=DT&&n<40){keepPrev();tick();acc-=DT;n++}
   smooth(dt);return dt;
 }
 
