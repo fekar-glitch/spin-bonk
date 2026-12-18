@@ -19,7 +19,7 @@ const STROKES={
   flick:          {min:8, max:11,spin:20, peak:40, recovery:0.15},
   loop:           {min:12,max:16,spin:55, peak:85, recovery:0.21},
   'counter-loop': {min:14,max:18,spin:40, peak:70, recovery:0.22},
-  smash:          {min:19,max:23,spin:0,  peak:15, recovery:0.30},
+  smash:          {min:20.5,max:25.5,spin:0,peak:15, recovery:0.30},
   chop:           {min:7, max:11,spin:-45,peak:-75, recovery:0.22},
   fish:           {min:8, max:12,spin:15, peak:45, recovery:0.19},
   lob:            {min:8, max:12,spin:15, peak:45, recovery:0.23}
