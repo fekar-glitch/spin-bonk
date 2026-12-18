@@ -913,15 +913,15 @@ function cueText(id,value){
 // floor below the near table edge, so the table itself stays clean.
 let hudX=-1,hudY=-1;
 function placeHud(dt){
-  const edge=tv.set(0,TY,HL).project(cam),tableY=(1-edge.y)/2*innerHeight;
-  tv.set(P.rx??P.x,0.55,P.rz??P.z).project(cam);
-  const px=(1+tv.x)/2*innerWidth,py=Math.max((1-tv.y)/2*innerHeight,tableY+18);
+  // Shoulder height of the player, a wide gap either side of the body.
+  tv.set(P.rx??P.x,1.25,P.rz??P.z).project(cam);
+  const px=(1+tv.x)/2*innerWidth,py=(1-tv.y)/2*innerHeight;
   const k=hudX<0?1:Math.min(1,dt*9);
-  hudX+=(px-hudX)*k;hudY+=(Math.min(py,innerHeight-150)-hudY)*k;
-  const deck=$('deck'),pop=$('pop');
-  const dl=clamp(hudX-80-deck.offsetWidth,12,innerWidth-deck.offsetWidth-12);
+  hudX+=(px-hudX)*k;hudY+=(clamp(py,innerHeight*0.35,innerHeight-150)-hudY)*k;
+  const deck=$('deck'),pop=$('pop'),gap=Math.max(130,innerWidth*0.15);
+  const dl=clamp(hudX-gap-deck.offsetWidth,12,innerWidth-deck.offsetWidth-12);
   deck.style.transform='translate('+Math.round(dl)+'px,'+Math.round(hudY)+'px)';
-  pop.style.left=Math.round(clamp(hudX+80,12,innerWidth-pop.offsetWidth-12))+'px';
+  pop.style.left=Math.round(clamp(hudX+gap,12,innerWidth-pop.offsetWidth-12))+'px';
   pop.style.top=Math.round(hudY)+'px';
 }
 function showForecast(h,r){
