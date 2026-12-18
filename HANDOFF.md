@@ -211,3 +211,10 @@ Intuitivni udarci (Jayeva kritika: udarci niso intuitivni, smash malo premočan,
 
 ## 2026-12-18 16:30, CLAUDE
 Jay: igra je malenkost prehitra, več časa za izbiro udarca in jakosti. TEMPO=0.9 v physics.js: igralni čas teče z 90 % realnega (advance), vsi loki, spin in hitrosti ostanejo enaki. Zakasnitev (NET.rtt) je realni čas, zato netFlight in netAhead množita z TEMPO. Testi motion in online to upoštevajo. Skripte ?v=5. Vseh 11 testov uspešnih, CPU tekma v brskalniku brez napak.
+
+## 2026-12-18 17:00, CLAUDE
+Jayeve želje, vse samo vizualno:
+- Goreč lopar: 6 zaporednih perfect udarcev (game.js heat/onFire, FIREN=6), izgubljena točka ga ugasne. Online hit nosi f (števec pošiljatelja, sanitiziran). visuals.js updateFlames: en Points oblak na igralca, aditivno, v svetovnih koordinatah, skrit ko ne gori.
+- Publika: novi človeški navijači (atlas 2048x512, 8 oseb, mirna vrsta + vrsta z rokami gor, atribut cheer na instanco). Stopnjevanje po 10/20/30/40/50 udarcih v izmenjavi (crowdLevel, crowdHype), pri 50 vsi skačejo z rokami gor in se zibljejo. Izbruh ob smashu, čistem loopu/chopu in vžigu loparja (fxCheer), šum publike SFX.roar, glasnejši po dolgi izmenjavi.
+- Napoved udarca in dolet sta v fiksnem panelu levo spodaj (#deck), rezultat udarca desno nad pomočjo. Nič več besedila na mizi.
+- Skripte ?v=8. Vseh 11 testov uspešnih, brskalnik brez napak.

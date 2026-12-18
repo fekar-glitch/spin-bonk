@@ -18,7 +18,7 @@ function netHit(mode,q,hand,serve){
   const{p,v,w}=ball;
   // Echo this flight number in prep only. A hit never depends on a reply.
   NET.flight=(NET.flight||0)+1;
-  netSend({t:'hit',flight:NET.flight,b:[-p.x,p.y,-p.z,-v.x,v.y,-v.z,-w.x,w.y,-w.z],m:mode,q,h:hand,rt:serve?undefined:P.shot?.t,style:serve?undefined:P.shot?.style,variant:serve?undefined:P.shot?.variant,s:serve?1:0,j:S.jay?1:0});
+  netSend({t:'hit',flight:NET.flight,b:[-p.x,p.y,-p.z,-v.x,v.y,-v.z,-w.x,w.y,-w.z],m:mode,q,h:hand,rt:serve?undefined:P.shot?.t,style:serve?undefined:P.shot?.style,variant:serve?undefined:P.shot?.variant,s:serve?1:0,j:S.jay?1:0,f:onFire[0]});
 }
 // Preparation is visual only. It arrives the same one-way delay before
 // the authoritative hit as it was sent. Refresh once at the hand lock.
@@ -117,6 +117,9 @@ const netMsgs={
     S.phase='rally';S.last=1;S.serving=serve;S.jay=!serve&&!!m.j;if(!serve)S.rally++;S.own=false;S.recv=false;S.netHit=false;S.stall=0;
     C.plan=null;C.hitDone=true;C.hand=m.h===-1?-1:1;C.swingT=0.12;C.sq=1;
     C.family=serve?mode:strokeFamilies[mode];C.mode=mode;
+    if(!serve)onFire[1]=Math.round(clamp(nnum(m.f,99),0,99));
+    if(!serve&&mode==='smash'){fx('fxCheer',0.55+0.4*q);SFX.roar(0.3+0.3*q,0.9)}
+    else if(!serve&&q>0.88&&(mode==='loop'||mode==='counter-loop'||mode==='chop'))fx('fxCheer',0.35);
     if(!serve)beginRecovery(C,mode);
     C.stroke=mode;C.variant=variants.has(m.variant)?m.variant:'set';
     C.shot=!serve&&strokeName(m.style)
